@@ -78,13 +78,12 @@ function dirRibbon(obs,fc,rg,x){
 // Week view is piecewise: the last 24 h (PAST of the width) is stretched
 // about 3× versus the following forecast days, so a phone can still show
 // the measured trace and the week on one line. 48 h view is linear.
-// The wind chart's 2-day view is its own linear window: 18 h back and 30 h ahead.
-// 18/48 sits next to the week view's past share, so "now" stays put, and the
-// measured side stays wide enough for a peak label.
+// The wind chart's 2-day view is its own linear window: 12 h back and 36 h ahead,
+// the same split as the Lake Placid and Whiteface charts.
 // Fixed gutters, wide enough for the widest tick ("100" on the left, "100%" on the right)
 // so both charts share one plot box. Time maps to the same viewBox x, and the SVGs
 // are the same CSS width, so "now" lines up when the wind chart is on 8 days.
-const W=400,H=196,T=16,B=40,L=38,R=46,PAST=0.38,W2P=18,W2F=30;
+const W=400,H=196,T=16,B=40,L=38,R=46,PAST=0.38,W2P=12,W2F=36;
 let mode='week',wmode='week',fcEnd=0,synced=0;
 try{const s=localStorage.getItem('gbw-span');if(s==='48h'||s==='week')mode=s;}catch(e){}
 try{const s=localStorage.getItem('gbw-wspan');if(s==='2d'||s==='week')wmode=s;}catch(e){}
@@ -151,7 +150,7 @@ function front(rg){
  if(rg.mode==='week')s+=pill(xn,yb+14,Math.round(stretch(rg))+'×','#fff',8);
  // time labels — skip any that would collide, and anything sitting on "now"
  let last=-1e9;
- const labs=[],gap=rg.mode==='2d'?16:26,near=rg.mode==='2d'?11:18;
+ const labs=[],gap=rg.mode==='2d'?16:26,near=rg.mode==='2d'?0:18,edge=rg.mode==='2d'?8:14;
  ticks(rg).forEach(tk=>{
   const inPast=tk.t<rg.now-HOUR/2;
   let text=null;
@@ -161,8 +160,8 @@ function front(rg){
   else if(tk.hh===0)text=wdOf(tk.t);
   if(!text)return;
   const xx=xOf(tk.t,rg);
-  if(xx<L+14||xx>W-R-14||Math.abs(xx-xn)<near||xx-last<gap)return;
-  last=xx;labs.push({xx,text,strong:tk.hh===0});
+  if(xx<L+edge||xx>W-R-edge||Math.abs(xx-xn)<near||xx-last<gap)return;
+  last=xx;labs.push({xx,text,strong:tk.hh===0||(rg.mode==='2d'&&tk.hh%6===0)});
  });
  // left edge: name the start of the axis when the first tick is inset
  if(!labs.length||labs[0].xx-L>36){
@@ -472,9 +471,35 @@ function drawWind(){
   const lines=[`Peak ${Math.round(p.g)} mph (${Math.round(p.g*0.44704)} m/s)`,`${when(p.t)} · ${kind}`];
   const fs=8,lh=fs+4,w=Math.max(...lines.map(t=>t.length))*fs*0.54+14,h=lines.length*lh+4;
   const px=xfn(p.t),py=y(p.g);
-  let x0=Math.max(xMin,Math.min(px-w/2,xMax-w));
-  const blocks=top=>top<T+1||top+h>yb-2||placed.some(b=>boxesOverlap(b,{x0,top,w,h}))||(bandN&&boxesOverlap({x0,top,w,h},bandZone));
-  let top=py-10-h; if(blocks(top))top=py+8; if(blocks(top))top=Math.max(T+1,Math.min(py-10-h,yb-2-h));
+  let x0,top;
+  if(rg.mode==='2d'){
+   // 12 h of measured wind is narrower than the callout, so that pill may use the plot.
+   let lo=xMin,hi=xMax;
+   if(hi-lo<w){lo=L+2;hi=W-R-2;}
+   x0=Math.max(lo,Math.min(px-w/2,hi-w));
+   const fits=(x,tp)=>tp>=T+1&&tp+h<=yb-2&&x>=L+2&&x+w<=W-R-2
+    &&!placed.some(b=>boxesOverlap(b,{x0:x,top:tp,w,h}))
+    &&!(bandN&&boxesOverlap({x0:x,top:tp,w,h},bandZone));
+   top=py-10-h;
+   if(!fits(x0,top)){
+    const xs=[x0];
+    placed.forEach(b=>{xs.push(b.x0+b.w+4,b.x0-w-4);});
+    if(bandN)xs.push(bandZone.x0-w-4);
+    const tops=[py-10-h,py+8];
+    if(bandN)tops.push(bandZone.top+bandZone.h+3);
+    placed.forEach(b=>tops.push(b.top+b.h+4));
+    tops.push(yb-4-h);
+    let found=null;
+    for(const tp of tops){if(found)break;for(const x of xs){if(x>=lo-2&&x+w<=hi+2&&fits(x,tp)){found={x,tp};break;}}}
+    if(!found){for(const tp of tops){if(found)break;for(const x of xs){if(fits(x,tp)){found={x,tp};break;}}}}
+    if(found){x0=found.x;top=found.tp;}
+    else top=Math.max(T+1,Math.min(py-10-h,yb-2-h));
+   }
+  }else{
+   x0=Math.max(xMin,Math.min(px-w/2,xMax-w));
+   const blocks=tp=>tp<T+1||tp+h>yb-2||placed.some(b=>boxesOverlap(b,{x0,top:tp,w,h}))||(bandN&&boxesOverlap({x0,top:tp,w,h},bandZone));
+   top=py-10-h; if(blocks(top))top=py+8; if(blocks(top))top=Math.max(T+1,Math.min(py-10-h,yb-2-h));
+  }
   const col=gcol(p.g);
   s+=`<circle cx="${px.toFixed(1)}" cy="${py.toFixed(1)}" r="3.3" fill="#0b3d5c" stroke="${col}" stroke-width="1.6"/>`;
   s+=`<rect x="${x0.toFixed(1)}" y="${top.toFixed(1)}" width="${w.toFixed(1)}" height="${h}" rx="3.5" fill="#0b3d5c" fill-opacity=".93"/>`;
@@ -484,7 +509,7 @@ function drawWind(){
  addPeak(pkObs,'measured',xm,L+2,xn-4);
  addPeak(pkFc,'forecast',xf,xn+4,W-R-2);
  const ribbon=dirRibbon(obs,fc,rg,x);
- const win=rg.mode==='2d'?'Wind from 18 hours ago through the next 30 hours.':'Wind on a shared clock from 24 hours ago to the end of the forecast.';
+ const win=rg.mode==='2d'?'Wind from 12 hours ago through 36 hours ahead.':'Wind on a shared clock from 24 hours ago to the end of the forecast.';
  const aria=win+' Solid lines are GABR measurements left of now; dashed lines are the NWS forecast. Arrows point downwind and the letter under each one is where the wind comes from.'
   +(pkObs?` Measured peak ${Math.round(pkObs.g)} mph.`:'')+(pkFc?` Forecast peak ${Math.round(pkFc.g)} mph.`:'');
   const vbH=H+(ribbon?DR:0);
