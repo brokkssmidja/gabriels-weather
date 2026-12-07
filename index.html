@@ -42,6 +42,34 @@ h2{font-size:1rem;font-weight:600;margin:20px 0 8px;text-align:left;opacity:.9}
 .lg .rc0{background:#9ec9e8}.lg .rc1{background:#6ee7b7}.lg .rc2{background:#ffd166}.lg .rc3{background:#ff9f43}.lg .rc4{background:#ff6b6b}
 .lg .rcalm{width:10px;height:10px;border-radius:50%;background:#ffffff73}
 #ferr{color:#ffb4b4;font-size:.85rem}#ftime{font-size:.75rem;opacity:.7;margin-top:6px}
+.wplot,.wplot *{touch-action:pan-y}
+.wplot{position:relative;overscroll-behavior-x:contain;user-select:none;-webkit-user-select:none;cursor:crosshair;max-width:100%}
+.wread{display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:1px 8px;box-sizing:border-box;max-width:100%;margin:4px 0 0;padding:4px 6px;border-radius:8px;background:#06283ae6;border:1px solid #ffffff33;font-size:.72rem;line-height:1.3;text-align:center;pointer-events:none;color:#fff}
+.wread.meas{border-color:#9fd3ff99}
+.wread[hidden]{display:none !important}
+.c .wread b{display:inline;opacity:1;font-weight:700;font-size:.72rem}
+.c .wread span{font-size:.72rem;font-weight:600;opacity:1}
+.wread .k{font-weight:500;opacity:.82}
+.wread .km{color:#9fd3ff}
+.wread .wd{margin:0}
+.whint{font-size:.72rem;line-height:1.3;opacity:.65;text-align:center;margin:4px 0 0}
+.whourtog{box-sizing:border-box;display:flex;width:100%;max-width:100%;align-items:center;justify-content:space-between;margin:8px 0 0;padding:7px 10px;border:0;border-radius:10px;background:#ffffff18;color:#fff;font-size:.8rem;font-weight:600;cursor:pointer}
+.whourtog:hover,.whourtog:focus-visible{background:#ffffff2e}
+.whourtog:focus-visible{outline:2px solid #9fd3ff;outline-offset:2px}
+.whourtog::after{content:"▸";font-size:.75rem;opacity:.8}
+.whourtog[aria-expanded="true"]::after{content:"▾"}
+.whour{max-height:min(280px,52vh);max-width:100%;overflow-x:hidden;overflow-y:auto;-webkit-overflow-scrolling:touch;scroll-behavior:smooth;margin-top:4px}
+.whour[hidden]{display:none}
+.whour table{width:100%;table-layout:fixed;border-collapse:separate;border-spacing:0;font-size:.72rem;line-height:1.2;font-variant-numeric:tabular-nums;text-align:left}
+.whour th,.whour td{padding:4px 3px;vertical-align:middle;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.whour th{position:sticky;top:0;z-index:1;background:#123f5c;color:#ffffffd9;font-size:.66rem;font-weight:600}
+.whour th:nth-child(2),.whour th:nth-child(3),.whour th:nth-child(5),.whour td.n{text-align:right}
+.c .whour .wd span{font-size:.72rem;font-weight:600;opacity:1}
+.whour tr.meas{opacity:.68}
+.whour tr.now{opacity:1;background:#ffffff2a;font-weight:700}
+.whour tr.now td:first-child{box-shadow:inset 3px 0 0 #fff;padding-left:6px}
+.whour .wd{justify-content:flex-start;margin-top:0}
+.whour td.g1{color:#ffd166}.whour td.g2{color:#ff9f43}.whour td.g3{color:#ff6b6b}
 </style></head><body><main>
 <nav class="nav" aria-label="Weather stations"><a class="nv" href="../lp-weather/">Lake Placid</a><i aria-hidden="true">·</i><span class="nv on" aria-current="page">Gabriels</span><i aria-hidden="true">·</i><a class="nv" href="../whiteface-weather/">Whiteface</a></nav>
 <h1>Gabriels · NYS Mesonet</h1>
@@ -79,4 +107,4 @@ h2{font-size:1rem;font-weight:600;margin:20px 0 8px;text-align:left;opacity:.9}
 <button id="refresh">↻ Refresh</button>
 <div id="time"></div><div id="err"></div>
 <p><a href="https://www.nysmesonet.org/weather/local#network=nysm&stid=gabr" target="_blank" rel="noopener">Full Mesonet page →</a></p>
-</main><script src="app.js?v=7"></script><script src="wind.js?v=7"></script><script src="rose.js?v=7"></script><script src="next12.js?v=7"></script><script src="summary.js?v=7"></script><script src="forecast.js?v=7"></script></body></html>
+</main><script src="app.js?v=8"></script><script src="wind.js?v=8"></script><script src="rose.js?v=8"></script><script src="next12.js?v=8"></script><script src="summary.js?v=8"></script><script src="forecast.js?v=8"></script></body></html>
