@@ -133,10 +133,14 @@ function chart(hr){
   const x0=xf(tOf(fpts[0])),x1=xf(tOf(fpts[fpts.length-1]));
   s+=`<polygon points="${x0},${yb} ${pts} ${x1},${yb}" fill="url(#tgf)"/><polyline points="${pts}" fill="none" stroke="#ffd166" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>`;
   const vals=fpts.map(h=>h.temperature),iM=vals.indexOf(Math.max(...vals)),im=vals.indexOf(Math.min(...vals));
-  [[iM,-7],[im,13]].forEach(([i,dy])=>{const h=fpts[i],xx=xf(tOf(h));let yy=y(h.temperature)+dy;
-   if(yy>yb-4)yy=yb-4;if(yy<T+10)yy=T+10;
+  const fSegs=[];for(let i=1;i<fpts.length;i++)fSegs.push([xf(tOf(fpts[i-1])),y(fpts[i-1].temperature),xf(tOf(fpts[i])),y(fpts[i].temperature)]);
+  [[iM,-11],[im,16]].forEach(([i,dy])=>{const h=fpts[i],xx=xf(tOf(h)),lab=h.temperature+'°';
+   let yy=y(h.temperature)+dy;if(yy>yb-4)yy=yb-4;if(yy<T+10)yy=T+10;
    const anc=xx>W-R-18?'end':xx<L+18?'start':'middle';
-   s+=`<text x="${xx.toFixed(1)}" y="${yy.toFixed(1)}" fill="#ffd166" font-size="10" font-weight="700" text-anchor="${anc}">${h.temperature}°</text>`;});
+   const tw=lab.length*6.2,th=12,x0=anc==='end'?xx-tw:anc==='start'?xx:xx-tw/2;
+   if(window.lineHitsRect&&lineHitsRect(fSegs,x0,yy-th+2,tw,th,1))yy=y(h.temperature)-dy;
+   if(yy>yb-4)yy=yb-4;if(yy<T+10)yy=T+10;
+   s+=`<text x="${xx.toFixed(1)}" y="${yy.toFixed(1)}" fill="#ffd166" font-size="10" font-weight="700" text-anchor="${anc}">${lab}</text>`;});
  }
  if(pastPts.length){
   const pts=pastPts.map(p=>[x(p[0]),y(p[1])]);
@@ -152,8 +156,26 @@ function chart(hr){
   s+=`<polyline points="${pts}" fill="none" stroke="#5ff2ff" stroke-width="2.15" stroke-linejoin="round" stroke-linecap="round"/>`;
   const lo=obs[obs.length-1],xx=xm(lo.t),yy=y(lo.v);
   s+=`<circle cx="${xx.toFixed(1)}" cy="${yy.toFixed(1)}" r="2.8" fill="#5ff2ff" stroke="#083044" stroke-width="1"/>`;
-  const below=yy+18<yb-2;
-  s+=pill(xx-3,below?yy+16:yy-8,Math.round(lo.v)+'°','#5ff2ff',9,'end');
+  const tSegs=[];
+  const pushSegs=pts=>{for(let i=1;i<pts.length;i++)tSegs.push([pts[i-1][0],pts[i-1][1],pts[i][0],pts[i][1]]);};
+  pushSegs(obs.map(o=>[xm(o.t),y(o.v)]));
+  pushSegs(fpts.map(h=>[xf(tOf(h)),y(h.temperature)]));
+  pushSegs(pastPts.map(p=>[x(p[0]),y(p[1])]));
+  pushSegs(fhr.filter(h=>h.sky!=null).map(h=>[xf(tOf(h)),yb-h.sky/100*ph]));
+  const lab=Math.round(lo.v)+'°',fs=9,anc='end';
+  const bw=lab.length*fs*0.6+6,bh=fs+4;
+  let lx=xx-8,ly=yy-14,best=1e9;
+  if(window.lineHitsRect){
+   for(let top=T+1;top<=yb-bh-1;top+=4){
+    for(let x0=L+1;x0<=W-R-bw-1;x0+=4){
+     if(xx>=x0-3&&xx<=x0+bw+3&&yy>=top-3&&yy<=top+bh+3)continue;
+     const n=lineHitsRect(tSegs,x0,top,bw,bh,2);
+     const sc=(n?1e6+n*20:0)+Math.hypot(x0+bw/2-xx,top+bh/2-yy);
+     if(sc<best){best=sc;lx=x0+bw-3;ly=top+fs*0.82+2;}
+    }
+   }
+  }
+  s+=pill(lx,ly,lab,'#5ff2ff',fs,anc);
  }
  s+=A.front(rg);
  const aria='Temperature, rain and cloud on a shared clock from 24 hours ago through the NWS forecast. Cyan is measured at Gabriels, gold is the forecast for both past and upcoming hours, and the dashed line is now.';
