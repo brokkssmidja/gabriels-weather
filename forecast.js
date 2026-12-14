@@ -165,7 +165,7 @@ function accTemp(){
  const n=GBMiss(h=>h.temp,window.LPTempObs||[],A.range(),samples=>{
   const xs=samples.map(o=>o.v).filter(v=>v!=null&&isFinite(v));
   if(xs.length<3)return null;return xs.reduce((a,b)=>a+b,0)/xs.length;});
- return n==null?'':`<p class="acc">Typical miss ±${n}°</p>`;
+ return n==null?'':`<p class="acc">Avg miss ${n}°F</p>`;
 }
 function drawChart(fc){const el=$('chart');if(!el||!fc)return;el.innerHTML=chart(fc.hourly)+legend(fc)+accTemp();}
 window.redrawForecastChart=function(){if(lastFc)drawChart(lastFc);};

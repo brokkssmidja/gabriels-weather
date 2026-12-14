@@ -432,8 +432,8 @@ function windAcc(rg){
  const peak=samples=>{const xs=samples.map(o=>o.g).filter(ok);return xs.length?Math.max(...xs):null;};
  const ms=GBMiss(h=>h.s,obsPts||[],rg,mean),mg=GBMiss(h=>h.g,obsPts||[],rg,peak);
  if(ms==null&&mg==null)return '';
- const bits=[];if(ms!=null)bits.push('±'+ms+' mph');if(mg!=null)bits.push('gusts ±'+mg+' mph');
- return `<p class="acc">Typical miss ${bits.join(' · ')}</p>`;
+ const bits=[];if(ms!=null)bits.push(ms+' mph');if(mg!=null)bits.push('gusts '+mg+' mph');
+ return `<p class="acc">Avg miss ${bits.join(' · ')}</p>`;
 }
 function windNotes(){
  const el=$('werr');if(!el)return;const parts=[];
