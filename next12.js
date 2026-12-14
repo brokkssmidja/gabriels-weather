@@ -18,6 +18,15 @@ function icon(s,night){s=(s||'').toLowerCase();
 const hrLbl=t=>{const hh=+new Date(t).toLocaleString('en-US',{...tz,hour:'numeric',hour12:false})%24;return[String(hh%12||12),hh<12?'AM':'PM'];};
 const spd=w=>{const m=String(w||'').match(/\d+/g);return m?Math.max(...m.map(Number)):null;};
 const pill=(x,y,t,fill,fs,anc,fw)=>{const w=String(t).length*fs*0.6+6,h=fs+4,x0=anc==='end'?x-w+3:anc==='start'?x-3:x-w/2;return`<rect x="${x0.toFixed(1)}" y="${(y-fs*0.82-2).toFixed(1)}" width="${w.toFixed(1)}" height="${h}" rx="3.5" fill="#0b3d5c" fill-opacity=".88"/><text x="${x}" y="${y}" fill="${fill}" font-size="${fs}" font-weight="${fw||700}" text-anchor="${anc||'middle'}">${t}</text>`;};
+function clearAt(x,y,t,fs,anc,segs,lo,hi,dir){
+ if(!window.lineHitsRect||!segs.length)return {x,y};
+ const w=String(t).length*fs*0.6+6,h=fs+4;
+ const hits=yy=>{const x0=anc==='end'?x-w+3:anc==='start'?x-3:x-w/2,top=yy-fs*0.82-2;if(top<lo||top+h>hi)return 99;return lineHitsRect(segs,x0,top,w,h,1);};
+ if(!hits(y))return {x,y};
+ for(let d=4;d<=20;d+=4){const yy=y+(dir|| -1)*d;if(!hits(yy))return {x,yy};}
+ return {x,y};
+}
+function toSegs(pts){const o=[];for(let i=1;i<pts.length;i++)o.push([pts[i-1][0],pts[i-1][1],pts[i][0],pts[i][1]]);return o;}
 let N=+(localStorage.getItem('gbw-n12')||12);if(N!==6&&N!==12)N=12;let last=null,lastG=null,obs=null,lastW=0,painting=false;
 const PAST=3,STN='gabr',HOUR=36e5,MINCOL=22;
 // observed 2 m air temp (NYS Mesonet timeseries2, 5-min) — same API as measured wind
@@ -65,18 +74,24 @@ function chart(hr,frameW){
  bg+=`<line x1="${L}" x2="${W-R}" y1="${AX}" y2="${AX}" stroke="#ffffff44"/>`;
  if(anyF)bg+=`<text x="${(L-3).toFixed(1)}" y="${yF}" fill="#9fd8ff" font-size="8" font-weight="600" text-anchor="end">feels</text>`;
  const gold=[];
+ const gxy=past.map((h,i)=>ok(h.temperature)?[xPast(i),y(h.temperature)]:null).filter(Boolean);
+ if(ok(fut[0].temperature))gxy.push([x0+0.5*CWf,y(fut[0].temperature)]);
+ const oxy=ob.map(o=>[xAt(o.t),y(o.v)]);
+ const bgSegs=toSegs(gxy).concat(toSegs(oxy));
  past.forEach((h,i)=>{const x=xPast(i),[a,ap]=hrLbl(h.startTime);
   if(i)bg+=`<line x1="${(L+i*pCW).toFixed(1)}" x2="${(L+i*pCW).toFixed(1)}" y1="${Tp}" y2="${AX}" stroke="#ffffff14"/>`;
   bg+=`<line x1="${x.toFixed(1)}" x2="${x.toFixed(1)}" y1="${AX}" y2="${AX+3}" stroke="#ffffff55"/><text x="${x.toFixed(1)}" y="${yH}" fill="#ffffffaa" font-size="${hFs}" font-weight="600" text-anchor="middle">${a}</text><text x="${x.toFixed(1)}" y="${yAP}" fill="#ffffff88" font-size="8.5" text-anchor="middle">${ap}</text>`;
   if(ok(h.temperature)){gold.push([x,h.temperature]);bg+=`<circle cx="${x.toFixed(1)}" cy="${y(h.temperature).toFixed(1)}" r="2.2" fill="#ffd166" fill-opacity=".6"/>`;
-   if(pCW>34)bg+=pill(x,y(h.temperature)-6,h.temperature+'°','#ffd166',tFs,'middle');}});
+   if(pCW>34){const lab=h.temperature+'°',at=clearAt(x,y(h.temperature)-tFs-4,lab,tFs,'middle',bgSegs,Tp+1,AX-2,-1);bg+=pill(at.x,at.y,lab,'#ffd166',tFs,'middle');}}});
  if(ok(fut[0].temperature))gold.push([x0+0.5*CWf,fut[0].temperature]);
  if(gold.length>1)bg+=`<polyline points="${gold.map(p=>`${p[0].toFixed(1)},${y(p[1]).toFixed(1)}`).join(' ')}" fill="none" stroke="#ffd166" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>`;
  if(ob.length>1){const op=ob.map(o=>`${xAt(o.t).toFixed(1)},${y(o.v).toFixed(1)}`).join(' ');
   bg+=`<polyline points="${op}" fill="none" stroke="#0b3d5c" stroke-width="5" stroke-linejoin="round" stroke-opacity=".7"/><polyline points="${op}" fill="none" stroke="#5ff2ff" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round"/>`;
   const lo_=ob[ob.length-1];
   ob.forEach(o=>{if(o!==lo_&&new Date(o.t).getUTCMinutes()!==0)return;bg+=`<circle cx="${xAt(o.t).toFixed(1)}" cy="${y(o.v).toFixed(1)}" r="${o===lo_?3.4:2.4}" fill="#5ff2ff" stroke="#0b3d5c" stroke-width="1"/>`;});
-  bg+=pill(Math.min(xAt(lo_.t),xn)-4,Math.min(AX-4,y(lo_.v)+16),Math.round(lo_.v)+'°','#5ff2ff',tFs,'end');}
+  const olab=Math.round(lo_.v)+'°',ox=Math.min(xAt(lo_.t),xn)-4;
+  const oat=clearAt(ox,Math.min(AX-4,y(lo_.v)+tFs+8),olab,tFs,'end',bgSegs,Tp+1,AX-2,1);
+  bg+=pill(oat.x,oat.y,olab,'#5ff2ff',tFs,'end');}
  const bgSvg=`<svg class="axis" viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMinYMin meet" role="img" aria-label="Past ${nP} hours and next ${nF} hours. The dashed line is now, in line with the graphs below.">${bg}</svg>`;
  let fs='';
  const cl=fut.map((h,i)=>ok(h.sky)?i:null);let seg=[];const flush=()=>{if(seg.length){const a=seg[0],b=seg[seg.length-1];
@@ -86,10 +101,13 @@ function chart(hr,frameW){
  const bw=Math.min(CWf*0.62,26);
  fut.forEach((h,i)=>{const p=h.probabilityOfPrecipitation?.value||0;if(!p)return;const x=xFut(i);
   fs+=`<rect x="${(x-bw/2).toFixed(1)}" y="${py(p).toFixed(1)}" width="${bw.toFixed(1)}" height="${(p/100*CH).toFixed(1)}" fill="#2b7bd6" rx="1.5"/>`;});
- const fpts=fut.map((h,i)=>ok(h.temperature)?`${xFut(i).toFixed(1)},${y(h.temperature).toFixed(1)}`:null).filter(Boolean);
+ const fxy=fut.map((h,i)=>ok(h.temperature)?[xFut(i),y(h.temperature)]:null).filter(Boolean);
+ const fsegs=toSegs(fxy);
+ const fpts=fxy.map(p=>`${p[0].toFixed(1)},${p[1].toFixed(1)}`);
  if(fpts.length>1)fs+=`<polyline points="${fpts.join(' ')}" fill="none" stroke="#ffd166" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>`;
- fut.forEach((h,i)=>{if(!ok(h.temperature))return;const x=xFut(i),yy=y(h.temperature);
-  fs+=pill(x,yy-6,h.temperature+'°','#ffd166',tFs,'middle')+`<circle cx="${x.toFixed(1)}" cy="${yy.toFixed(1)}" r="2.4" fill="#ffd166"/>`;});
+ fut.forEach((h,i)=>{if(!ok(h.temperature))return;const x=xFut(i),yy=y(h.temperature),lab=h.temperature+'°';
+  const at=clearAt(x,yy-tFs-4,lab,tFs,'middle',fsegs,Tp+1,AX-2,-1);
+  fs+=pill(at.x,at.y,lab,'#ffd166',tFs,'middle')+`<circle cx="${x.toFixed(1)}" cy="${yy.toFixed(1)}" r="2.4" fill="#ffd166"/>`;});
  fut.forEach((h,i)=>{const x=xFut(i),[a,ap]=hrLbl(h.startTime),p=h.probabilityOfPrecipitation?.value||0,sp=h._s,g=h.gust,d=DIRS[h.windDirection],b=band(Math.max(sp||0,g||0));
   if(b)fs+=`<rect x="${(i*CWf).toFixed(1)}" y="${AX+44}" width="${CWf.toFixed(1)}" height="${H-AX-44}" fill="${b.f}"/>`;
   if(i)fs+=`<line x1="${(i*CWf).toFixed(1)}" x2="${(i*CWf).toFixed(1)}" y1="${Tp}" y2="${AX}" stroke="#ffffff14"/>`;

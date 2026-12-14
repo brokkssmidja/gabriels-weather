@@ -442,6 +442,24 @@ function windNotes(){
  el.textContent=parts.join(' ');
 }
 function boxesOverlap(a,b){return a.x0<b.x0+b.w+4&&a.x0+a.w+4>b.x0&&a.top<b.top+b.h+3&&a.top+a.h+3>b.top;}
+function segsCross(ax,ay,bx,by,cx,cy,dx,dy){
+ const d1=(dx-cx)*(ay-cy)-(dy-cy)*(ax-cx),d2=(dx-cx)*(by-cy)-(dy-cy)*(bx-cx);
+ const d3=(bx-ax)*(cy-ay)-(by-ay)*(cx-ax),d4=(bx-ax)*(dy-ay)-(by-ay)*(dx-ax);
+ return ((d1>0&&d2<0)||(d1<0&&d2>0))&&((d3>0&&d4<0)||(d3<0&&d4>0));
+}
+// How many plotted segments cut this rectangle. Shared with the other charts.
+function lineHitsRect(segs,x,y,w,h,pad){
+ pad=pad||0;const x0=x-pad,y0=y-pad,x1=x+w+pad,y1=y+h+pad;let n=0;
+ for(let i=0;i<segs.length;i++){
+  const s=segs[i],ax=s[0],ay=s[1],bx=s[2],by=s[3];
+  const minx=ax<bx?ax:bx,maxx=ax>bx?ax:bx,miny=ay<by?ay:by,maxy=ay>by?ay:by;
+  if(maxx<x0||minx>x1||maxy<y0||miny>y1)continue;
+  const inn=(px,py)=>px>=x0&&px<=x1&&py>=y0&&py<=y1;
+  if(inn(ax,ay)||inn(bx,by)||segsCross(ax,ay,bx,by,x0,y0,x1,y0)||segsCross(ax,ay,bx,by,x1,y0,x1,y1)||segsCross(ax,ay,bx,by,x1,y1,x0,y1)||segsCross(ax,ay,bx,by,x0,y1,x0,y0)){if(++n>12)return n;}
+ }
+ return n;
+}
+window.lineHitsRect=lineHitsRect;
 function drawWind(){
  hourCache=null;
  const el=$('wchart');if(!el)return;
@@ -498,48 +516,61 @@ function drawWind(){
   s+=`<text x="${W-R-3}" y="${ly}" fill="${b.c}" font-size="8" font-weight="600" text-anchor="end">${b.name} ${b.lbl}</text>`;
   ly+=11;}
  s+=front(rg);
- const placed=[];
- function addPeak(p,kind,xfn,xMin,xMax){if(!p)return;
-  const lines=[`Peak ${Math.round(p.g)} mph (${Math.round(p.g*0.44704)} m/s)`,`${when(p.t)} · ${kind}`];
-  const fs=8,lh=fs+4,w=Math.max(...lines.map(t=>t.length))*fs*0.54+14,h=lines.length*lh+4;
+ function segsOf(pts,xfn,key){const o=[];let p=null;pts.forEach(q=>{if(!ok(q[key])){p=null;return;}const pt=[xfn(q.t),y(q[key])];if(p)o.push([p[0],p[1],pt[0],pt[1]]);p=pt;});return o;}
+ const lineSegs=segsOf(obs,xm,'g').concat(segsOf(obs,xm,'s'),segsOf(past,x,'g'),segsOf(past,x,'s'),segsOf(fc,xf,'g'),segsOf(fc,xf,'s'));
+ const placed=[{x0:xn-16,top:1,w:32,h:16}];
+ function addPeak(p,kind,xfn){if(!p)return;
+  const mph=Math.round(p.g),ms=Math.round(p.g*0.44704);
+  const hm=new Date(p.t).toLocaleString('en-US',{timeZone:TZ,hour:'numeric',minute:'2-digit'});
+  const wd=new Date(p.t).toLocaleString('en-US',{timeZone:TZ,weekday:'short'});
+  const mt=/(\d+):(\d+)\s*(AM|PM)/i.exec(hm),shortT=mt?wd+' '+mt[1]+':'+mt[2]+mt[3][0].toLowerCase():wd;
+  const tag=kind==='measured'?'meas':'fcst',clock=shortT.replace(/^\S+\s/,'');
+  const variants=[
+   [`Peak ${mph} mph (${ms} m/s)`,`${when(p.t)} · ${kind}`],
+   [`Peak ${mph} mph`,`${clock} ${tag}`],
+   [`${tag==='fcst'?'Fcst':'Meas'} ${mph} · ${clock}`]
+  ];
   const px=xfn(p.t),py=y(p.g);
-  let x0,top;
-  if(rg.mode==='2d'){
-   // 12 h of measured wind is narrower than the callout, so that pill may use the plot.
-   let lo=xMin,hi=xMax;
-   if(hi-lo<w){lo=L+2;hi=W-R-2;}
-   x0=Math.max(lo,Math.min(px-w/2,hi-w));
-   const fits=(x,tp)=>tp>=T+1&&tp+h<=yb-2&&x>=L+2&&x+w<=W-R-2
-    &&!placed.some(b=>boxesOverlap(b,{x0:x,top:tp,w,h}))
-    &&!(bandN&&boxesOverlap({x0:x,top:tp,w,h},bandZone));
-   top=py-10-h;
-   if(!fits(x0,top)){
-    const xs=[x0];
-    placed.forEach(b=>{xs.push(b.x0+b.w+4,b.x0-w-4);});
-    if(bandN)xs.push(bandZone.x0-w-4);
-    const tops=[py-10-h,py+8];
-    if(bandN)tops.push(bandZone.top+bandZone.h+3);
-    placed.forEach(b=>tops.push(b.top+b.h+4));
-    tops.push(yb-4-h);
-    let found=null;
-    for(const tp of tops){if(found)break;for(const x of xs){if(x>=lo-2&&x+w<=hi+2&&fits(x,tp)){found={x,tp};break;}}}
-    if(!found){for(const tp of tops){if(found)break;for(const x of xs){if(fits(x,tp)){found={x,tp};break;}}}}
-    if(found){x0=found.x;top=found.tp;}
-    else top=Math.max(T+1,Math.min(py-10-h,yb-2-h));
+  function measure(lines){const fs=8,lh=fs+4,w=Math.max(...lines.map(t=>t.length))*fs*0.54+14,h=lines.length*lh+4;return {lines,fs,lh,w,h};}
+  function search(dim){
+   const {w,h}=dim;let best=null,bestS=1e18,side=null,sideS=1e18;const xHi=W-R-2-w;if(xHi<L+2)return null;
+   for(let top=T+2;top<=yb-h-2;top+=3){
+    for(let x0=L+2;x0<=xHi;x0+=3){
+     const box={x0,top,w,h};
+     if(px>=x0-5&&px<=x0+w+5&&py>=top-5&&py<=top+h+5)continue;
+     if(placed.some(b=>boxesOverlap(b,box)))continue;
+     if(bandN&&boxesOverlap(box,bandZone))continue;
+     const hits=lineHitsRect(lineSegs,x0,top,w,h,2.5);
+     const cx=x0+w/2,cy=top+h/2,same=kind==='measured'?cx<=xn+6:cx>=xn-6;
+     const score=(hits?100000+hits*40:0)+Math.hypot(cx-px,cy-(py-6-h/2))+(cy>py?8:0);
+     if(score<bestS){bestS=score;best={x0,top,hits,score};}
+     if(same&&score<sideS){sideS=score;side={x0,top,hits,score};}
+    }
    }
-  }else{
-   x0=Math.max(xMin,Math.min(px-w/2,xMax-w));
-   const blocks=tp=>tp<T+1||tp+h>yb-2||placed.some(b=>boxesOverlap(b,{x0,top:tp,w,h}))||(bandN&&boxesOverlap({x0,top:tp,w,h},bandZone));
-   top=py-10-h; if(blocks(top))top=py+8; if(blocks(top))top=Math.max(T+1,Math.min(py-10-h,yb-2-h));
+   return {any:best,side};
   }
-  const col=gcol(p.g);
+  let dim=null,spot=null;
+  for(const lines of variants){
+   const d=measure(lines),spt=search(d);if(!spt)continue;
+   const pick=spt.side&&spt.side.hits===0?spt.side:null;
+   if(pick){dim=d;spot=pick;break;}
+  }
+  if(!spot){
+   for(const lines of variants){
+    const d=measure(lines),spt=search(d);if(!spt||!spt.any)continue;
+    if(!spot||spt.any.hits<spot.hits){dim=d;spot=spt.any;}
+    if(spt.any.hits===0)break;
+   }
+  }
+  if(!spot||!dim)return;
+  const {x0,top}=spot,{lines,fs,lh,w,h}=dim,col=gcol(p.g);
   s+=`<circle cx="${px.toFixed(1)}" cy="${py.toFixed(1)}" r="3.3" fill="#0b3d5c" stroke="${col}" stroke-width="1.6"/>`;
   s+=`<rect x="${x0.toFixed(1)}" y="${top.toFixed(1)}" width="${w.toFixed(1)}" height="${h}" rx="3.5" fill="#0b3d5c" fill-opacity=".93"/>`;
   lines.forEach((t,i)=>{s+=`<text x="${(x0+w/2).toFixed(1)}" y="${(top+fs+2+i*lh).toFixed(1)}" fill="${col}" font-size="${fs}" font-weight="700" text-anchor="middle">${t}</text>`;});
   placed.push({x0,top,w,h});
  }
- addPeak(pkObs,'measured',xm,L+2,xn-4);
- addPeak(pkFc,'forecast',xf,xn+4,W-R-2);
+ addPeak(pkObs,'measured',xm);
+ addPeak(pkFc,'forecast',xf);
  const ribbon=dirRibbon(obs,fc,rg,x);
  const win=rg.mode==='2d'?'Wind from 12 hours ago through 36 hours ahead.':'Wind on a shared clock from 24 hours ago to the end of the forecast.';
  const aria=win+' Solid lines are GABR measurements left of now; dashed lines are the NWS forecast, including hours already past. Arrows point downwind and the letter under each one is where the wind comes from.'
