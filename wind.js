@@ -303,7 +303,9 @@ function paintInspect(row){
  const dir=row.d==null?'':`<span class="wd">${arrow(row.d)}<span>${fromName(row.d)}</span></span>`;
  const chill=ok(row.chill)?`<span>${ctxt(row.chill)}</span>`:'';
  const spd=ok(row.s)?Math.round(row.s)+' mph':'—';
- read.innerHTML=`<b>${hourText(row.t)}</b><span class="${row.kind==='measured'?'k km':'k'}">${kind}</span><span>${spd}</span><span>gust ${ntxt(row.g)}</span>${dir}${chill}`;
+ const saved=window.GBShown&&window.GBShown[row.t];
+ const fcst=row.kind==='measured'&&saved&&ok(saved.s)?`<span class="kf">fcst ${Math.round(saved.s)}${ok(saved.g)?' · g'+Math.round(saved.g):''}</span>`:'';
+ read.innerHTML=`<b>${hourText(row.t)}</b><span class="${row.kind==='measured'?'k km':'k'}">${kind}</span><span>${spd}</span><span>gust ${ntxt(row.g)}</span>${dir}${chill}${fcst}`;
 }
 function hideInspect(){
  inspectKey=null;
@@ -413,6 +415,26 @@ function bindInspect(){
   if(!e.target.closest||!e.target.closest('#wchart .wplot'))hideInspect();
  });
 }
+function fcTrace(rg){
+ const shown=window.GBShown||{},out=[];
+ Object.keys(shown).forEach(k=>{
+  const t=+k,v=shown[k];
+  if(!v||t<rg.t0-HOUR||t>rg.t1+HOUR)return;
+  if(!ok(v.s)&&!ok(v.g))return;
+  out.push({t,s:ok(v.s)?+v.s:null,g:ok(v.g)?+v.g:null});
+ });
+ out.sort((a,b)=>a.t-b.t);
+ return out;
+}
+function windAcc(rg){
+ if(!window.GBMiss)return '';
+ const mean=samples=>{const xs=samples.map(o=>o.s).filter(ok);if(xs.length<3)return null;return xs.reduce((a,b)=>a+b,0)/xs.length;};
+ const peak=samples=>{const xs=samples.map(o=>o.g).filter(ok);return xs.length?Math.max(...xs):null;};
+ const ms=GBMiss(h=>h.s,obsPts||[],rg,mean),mg=GBMiss(h=>h.g,obsPts||[],rg,peak);
+ if(ms==null&&mg==null)return '';
+ const bits=[];if(ms!=null)bits.push(ms+' mph');if(mg!=null)bits.push('gusts '+mg+' mph');
+ return `<p class="acc">Avg miss ${bits.join(' · ')}</p>`;
+}
 function windNotes(){
  const el=$('werr');if(!el)return;const parts=[];
  if(obsError)parts.push(obsError);
@@ -427,7 +449,8 @@ function drawWind(){
  const rg=windRange(),x=t=>xOf(t,rg),yb=H-B;
  const obs=(obsPts||[]).filter(p=>p.t>=rg.t0-HOUR&&p.t<=rg.now+6e4);
  const fc=(fcPts||[]).filter(p=>p.t>=rg.now-HOUR&&p.t<=rg.t1+HOUR);
- const all=obs.concat(fc);
+ const trace=fcTrace(rg);
+ const all=obs.concat(fc,trace);
  if(!all.some(p=>ok(p.s)||ok(p.g))){el.innerHTML='<div class="nod">No wind data available</div>';windNotes();return;}
  const mxv=Math.max(0,...all.map(p=>Math.max(ok(p.s)?p.s:0,ok(p.g)?p.g:0)));
  const mx=Math.max(50,Math.ceil((mxv+4)/10)*10);
@@ -454,8 +477,17 @@ function drawWind(){
  for(let i=1;i<obs.length;i++){const p=obs[i-1],q=obs[i];if(!ok(p.g)||!ok(q.g))continue;
   s+=`<line x1="${xm(p.t).toFixed(1)}" y1="${y(p.g).toFixed(1)}" x2="${xm(q.t).toFixed(1)}" y2="${y(q.g).toFixed(1)}" stroke="${gcol(Math.max(p.g,q.g))}" stroke-width="1.5" stroke-linecap="round"/>`;}
  s+=poly(obs,xm,'s','stroke="#6ee7b7" stroke-width="2.05" stroke-linejoin="round" stroke-linecap="round"');
+ // Past forecast, dashed like the future, with a dark edge so it stays visible on the solid measured line.
+ const past=trace.filter(p=>p.t<=rg.now);
+ if(past.length){const last=past[past.length-1];if(last.t>rg.now-HOUR&&last.t<rg.now)past.push({t:rg.now,s:last.s,g:last.g});}
+ const edge=(pts,xfn,key)=>poly(pts,xfn,key,'stroke="#041825" stroke-width="4.1" stroke-opacity=".9" stroke-linejoin="round" stroke-linecap="round"');
+ let run=[],col=null;
+ const flushPast=()=>{if(run.length>1){const pts=run.join(' ');s+=`<polyline points="${pts}" fill="none" stroke="#041825" stroke-width="4" stroke-opacity=".9" stroke-linejoin="round" stroke-linecap="round"/><polyline points="${pts}" fill="none" stroke="${col}" stroke-width="1.55" stroke-dasharray="5 3" stroke-linejoin="round" stroke-linecap="round"/>`;}run=[];};
+ past.forEach(p=>{if(!ok(p.g)){flushPast();col=null;return;}const c=gcol(p.g),pt=`${x(p.t).toFixed(1)},${y(p.g).toFixed(1)}`;
+  if(c!==col){if(run.length){run.push(pt);flushPast();}col=c;run=[pt];}else run.push(pt);});flushPast();
+ s+=edge(past,x,'s')+poly(past,x,'s','stroke="#6ee7b7" stroke-width="1.8" stroke-dasharray="5 3.5" stroke-linejoin="round" stroke-linecap="round"');
  // forecast gust as color runs so the dash pattern can show across hours
- let run=[],col=null;const flush=()=>{if(run.length>1)s+=`<polyline points="${run.join(' ')}" fill="none" stroke="${col}" stroke-width="1.55" stroke-opacity=".9" stroke-dasharray="5 3" stroke-linejoin="round" stroke-linecap="round"/>`;run=[];};
+ run=[];col=null;const flush=()=>{if(run.length>1)s+=`<polyline points="${run.join(' ')}" fill="none" stroke="${col}" stroke-width="1.55" stroke-opacity=".9" stroke-dasharray="5 3" stroke-linejoin="round" stroke-linecap="round"/>`;run=[];};
  fc.forEach(p=>{if(!ok(p.g)){flush();col=null;return;}const c=gcol(p.g),pt=`${xf(p.t).toFixed(1)},${y(p.g).toFixed(1)}`;
   if(c!==col){if(run.length){run.push(pt);flush();}col=c;run=[pt];}else run.push(pt);});flush();
  s+=poly(fc,xf,'s','stroke="#6ee7b7" stroke-width="1.8" stroke-opacity=".8" stroke-dasharray="5 3.5" stroke-linejoin="round" stroke-linecap="round"');
@@ -510,11 +542,11 @@ function drawWind(){
  addPeak(pkFc,'forecast',xf,xn+4,W-R-2);
  const ribbon=dirRibbon(obs,fc,rg,x);
  const win=rg.mode==='2d'?'Wind from 12 hours ago through 36 hours ahead.':'Wind on a shared clock from 24 hours ago to the end of the forecast.';
- const aria=win+' Solid lines are GABR measurements left of now; dashed lines are the NWS forecast. Arrows point downwind and the letter under each one is where the wind comes from.'
+ const aria=win+' Solid lines are GABR measurements left of now; dashed lines are the NWS forecast, including hours already past. Arrows point downwind and the letter under each one is where the wind comes from.'
   +(pkObs?` Measured peak ${Math.round(pkObs.g)} mph.`:'')+(pkFc?` Forecast peak ${Math.round(pkFc.g)} mph.`:'');
   const vbH=H+(ribbon?DR:0);
   const cross=`<g class="wcross" visibility="hidden" pointer-events="none" aria-hidden="true"><line x1="0" x2="0" y1="0" y2="${vbH}" stroke="#041825" stroke-width="5.5" vector-effect="non-scaling-stroke"/><line x1="0" x2="0" y1="0" y2="${vbH}" stroke="#fff" stroke-width="2.4" vector-effect="non-scaling-stroke"/></g>`;
-  el.innerHTML=`<div class="wplot"><svg class="axis" viewBox="0 0 ${W} ${vbH}" preserveAspectRatio="xMinYMin meet" role="img" aria-label="${aria}">${s}${ribbon}${cross}</svg></div><div class="wread" hidden aria-live="polite"></div><div class="lg"><span><i class="ws"></i>Speed</span><span><i class="wg"></i>Gust</span><span><i class="fd"></i>Dashed = forecast</span><span><i class="bw"></i>Watch 30+</span><span><i class="ba"></i>Advisory 45+</span><span><i class="bx"></i>Warning 58+</span><span>Arrow points downwind</span></div><p class="whint">Drag sideways or hover for an hour.</p>`;
+  el.innerHTML=`<div class="wplot"><svg class="axis" viewBox="0 0 ${W} ${vbH}" preserveAspectRatio="xMinYMin meet" role="img" aria-label="${aria}">${s}${ribbon}${cross}</svg></div><div class="wread" hidden aria-live="polite"></div><div class="lg"><span><i class="ws"></i>Speed</span><span><i class="wg"></i>Gust</span><span><i class="fd"></i>Dashed = forecast</span><span><i class="bw"></i>Watch 30+</span><span><i class="ba"></i>Advisory 45+</span><span><i class="bx"></i>Warning 58+</span><span>Arrow points downwind</span></div>${windAcc(rg)}<p class="whint">Drag sideways or hover for an hour.</p>`;
   ensureHourUI();
   if(hourOpen)renderHourTable(false);
   if(inspectKey){const row=hours().find(r=>r.key===inspectKey);if(row)paintInspect(row);else hideInspect();}

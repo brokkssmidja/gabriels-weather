@@ -116,7 +116,11 @@ function paint(){
  painting=true;lastW=frameW;
  const now=window.LPAxis?LPAxis.range().now:Date.now();
  const hr=last.filter(h=>Date.parse(h.endTime||h.startTime)>now).slice(0,N).map(h=>Object.assign({},h,{_s:spd(h.windSpeed)}));
- if(hr.length){const c0=Date.parse(hr[0].startTime),pa=[];for(let k=PAST;k>=1;k--){const t=c0-k*HOUR,f=last.find(h=>Date.parse(h.startTime)===t);pa.push({startTime:new Date(t).toISOString(),temperature:f?f.temperature:(lastG&&ok(lastG[t])?lastG[t]:null),_past:true});}hr.unshift(...pa);}
+ if(hr.length){const c0=Date.parse(hr[0].startTime),pa=[];for(let k=PAST;k>=1;k--){const t=c0-k*HOUR,f=last.find(h=>Date.parse(h.startTime)===t);
+  const saved=window.GBShown&&window.GBShown[t];
+  let temperature=f?f.temperature:(lastG&&ok(lastG[t])?lastG[t]:null);
+  if(saved&&saved.at!=null&&saved.at<=t&&ok(saved.temp))temperature=saved.temp;
+  pa.push({startTime:new Date(t).toISOString(),temperature,_past:true});}hr.unshift(...pa);}
  document.querySelectorAll('#n12t button').forEach(b=>b.classList.toggle('on',+b.dataset.n===N));
  const head=$('n12h');if(head)head.textContent=`Next ${N} hours`;
  if(hr.length<PAST+2){el.innerHTML='<div class="nod">Hourly forecast not available</div>';painting=false;return;}

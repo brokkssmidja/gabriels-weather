@@ -1,5 +1,5 @@
 (function(){
-const DEF={lat:44.4174,lon:-74.1787},TTL=30*60*1000,KEY='gbw-fc11';
+const DEF={lat:44.4174,lon:-74.1787},TTL=30*60*1000,KEY='gbw-fc12';
 const $=id=>document.getElementById(id);
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 function icon(s,night){s=(s||'').toLowerCase();
@@ -28,12 +28,17 @@ async function getFc(){
  const [d,h,g]=await Promise.all([j(pt.properties.forecast),j(pt.properties.forecastHourly),
   pt.properties.forecastGridData?j(pt.properties.forecastGridData).catch(()=>null):Promise.resolve(null)]);
  const sk=skyHours(g),gu=gridHours(g,'windGust'),gk=String(g?.properties?.windGust?.uom||'km_h');
+ const ws=gridHours(g,'windSpeed'),wk=String(g?.properties?.windSpeed?.uom||gk);
  const wcU=String(g?.properties?.windChill?.uom||'degC'),wcR=gridHours(g,'windChill');
- const toMph=v=>v==null?null:/km_h/.test(gk)?v*0.621371:/m_s/.test(gk)?v*2.23694:/kt/.test(gk)?v*1.15078:v;
+ const mph=(v,u)=>v==null||!isFinite(+v)?null:/km_h/.test(u)?+v*0.621371:/m_s/.test(u)?+v*2.23694:/kt/.test(u)?+v*1.15078:+v;
+ const toMph=v=>mph(v,gk);
  const chillF=v=>v==null||!isFinite(+v)?null:Math.round(/degF/.test(wcU)?+v:+v*9/5+32);
  const hourly=h.properties.periods.slice(0,168).map(p=>{const t=Date.parse(p.startTime),v=sk[t];return Object.assign(p,{sky:v==null?null:v,gust:toMph(gu[t]??null),chill:chillF(wcR[t])});});
  const gtU=String(g?.properties?.temperature?.uom||'degC'),gtR=gridHours(g,'temperature'),gridT={};for(const k in gtR)if(gtR[k]!=null)gridT[k]=Math.round(/degF/.test(gtU)?gtR[k]:gtR[k]*9/5+32);
- return{at:Date.now(),daily:d.properties.periods,hourly,gridT,hasSky:!!g&&Object.keys(sk).length>0};}
+ const gridW={},gridG={};
+ for(const k in ws){const v=mph(ws[k],wk);if(v!=null)gridW[k]=Math.round(v);}
+ for(const k in gu){const v=mph(gu[k],gk);if(v!=null)gridG[k]=v;}
+ return{at:Date.now(),daily:d.properties.periods,hourly,gridT,gridW,gridG,hasSky:!!g&&Object.keys(sk).length>0};}
 function part(p,lbl){if(!p)return`<div class="pt"><div class="pl">${lbl}</div><div class="t">—</div></div>`;
  const pp=p.probabilityOfPrecipitation?.value||0;
  return`<div class="pt"><div class="pl">${esc(p.name)}</div><div class="i">${icon(p.shortForecast,!p.isDaytime)}</div>
@@ -47,6 +52,49 @@ function days(per){
   const name=k===0?'Today':d.toLocaleString('en-US',{timeZone:'America/New_York',weekday:'short',month:'short',day:'numeric'});
   return`<div class="day"><div class="n">${esc(name)}</div><div class="dn">${part(o.day,'Day')}${part(o.night,'Night')}</div></div>`;}).join('');}
 const pill=(x,y,t,fill,fs,anc,fw)=>{const w=String(t).length*fs*0.6+6,h=fs+4,x0=anc==='end'?x-w+3:anc==='start'?x-3:x-w/2;return`<rect x="${x0.toFixed(1)}" y="${(y-fs*0.82-2).toFixed(1)}" width="${w.toFixed(1)}" height="${h}" rx="3.5" fill="#0b3d5c" fill-opacity=".88"/><text x="${x}" y="${y}" fill="${fill}" font-size="${fs}" font-weight="${fw||700}" text-anchor="${anc||'middle'}">${t}</text>`;};
+// Forecasts saved while each hour is still ahead. The grid only keeps a few past hours,
+// so this is what lets the charts compare an older forecast with the station.
+const HKEY='gbw-ph',KEEP=8*24*36e5;
+const spdOf=w=>{const m=String(w||'').match(/\d+/g);return m?Math.max(...m.map(Number)):null;};
+function forecastHours(fc){
+ const by=new Map();
+ const put=(t,p)=>{if(!isFinite(+t))return;const o=by.get(+t)||{t:+t};
+  ['temp','s','g'].forEach(k=>{if(p[k]!=null&&isFinite(+p[k]))o[k]=+p[k];});by.set(+t,o);};
+ const gT=fc.gridT||{},gW=fc.gridW||{},gG=fc.gridG||{};
+ new Set([...Object.keys(gT),...Object.keys(gW),...Object.keys(gG)]).forEach(k=>put(+k,{temp:gT[k],s:gW[k],g:gG[k]}));
+ (fc.hourly||[]).forEach(h=>put(Date.parse(h.startTime),{temp:h.temperature,s:spdOf(h.windSpeed),g:h.gust}));
+ return [...by.values()];
+}
+function remember(fc){
+ const now=Date.now();let hist={};
+ try{hist=JSON.parse(localStorage.getItem(HKEY))||{};}catch(e){}
+ const out={};
+ for(const k in hist){const t=+k;if(t>now-KEEP&&t<now+KEEP)out[k]=hist[k];}
+ forecastHours(fc).forEach(h=>{
+  if(!(h.t>now)||(h.temp==null&&h.s==null&&h.g==null))return;
+  const prev=out[h.t]||{};
+  out[h.t]={at:now,temp:h.temp!=null?h.temp:prev.temp??null,s:h.s!=null?h.s:prev.s??null,g:h.g!=null?h.g:prev.g??null};
+ });
+ try{localStorage.setItem(HKEY,JSON.stringify(out));}catch(e){}
+ window.GBPast=out;
+ const shown={};
+ forecastHours(fc).forEach(h=>{shown[h.t]={temp:h.temp??null,s:h.s??null,g:h.g??null,at:null};});
+ for(const k in out){const t=+k,v=out[k],prev=shown[t]||{};
+  shown[t]={temp:v.temp!=null?v.temp:prev.temp??null,s:v.s!=null?v.s:prev.s??null,g:v.g!=null?v.g:prev.g??null,at:v.at??null};}
+ window.GBShown=shown;
+}
+window.GBMiss=function(pick,obs,rg,reduce){
+ const shown=window.GBShown||{},errs=[];
+ Object.keys(shown).forEach(k=>{
+  const t=+k;if(!(t>=rg.t0&&t+36e5<=rg.now))return;
+  const f=pick(shown[k]);if(f==null||!isFinite(+f))return;
+  const samples=[];(obs||[]).forEach(o=>{if(o&&o.t>=t&&o.t<t+36e5)samples.push(o);});
+  const m=reduce(samples);if(m==null||!isFinite(m))return;
+  errs.push(Math.abs(+f-m));
+ });
+ if(errs.length<3)return null;
+ return Math.round(errs.reduce((a,b)=>a+b,0)/errs.length);
+};
 let lastFc=null;
 function chart(hr){
  const A=window.LPAxis;if(!A||!hr||!hr.length)return'';
@@ -54,7 +102,10 @@ function chart(hr){
  const tOf=h=>Date.parse(h.startTime),endOf=h=>h.endTime?Date.parse(h.endTime):tOf(h)+36e5;
  const fhr=hr.filter(h=>{const t=tOf(h);return isFinite(t)&&endOf(h)>rg.now&&t<rg.t1+36e5;});
  const obs=(window.LPTempObs||[]).filter(o=>o&&o.t>=rg.t0-6e4&&o.t<=rg.now+6e4&&o.v!=null&&isFinite(o.v));
- const ts=fhr.map(h=>h.temperature).filter(v=>v!=null&&isFinite(v)).concat(obs.map(o=>o.v));
+ const shown=window.GBShown||{},pastPts=[];
+ Object.keys(shown).forEach(k=>{const t=+k,v=shown[k]&&shown[k].temp;if(t>=rg.t0&&t<=rg.now&&v!=null&&isFinite(+v))pastPts.push([t,+v]);});
+ pastPts.sort((a,b)=>a[0]-b[0]);
+ const ts=fhr.map(h=>h.temperature).filter(v=>v!=null&&isFinite(v)).concat(obs.map(o=>o.v),pastPts.map(p=>p[1]));
  if(!ts.length)return'<div class="nod">No temperature data</div>';
  const mn=Math.min(Math.floor(Math.min(...ts)/5)*5-2,28),mx=Math.max(Math.ceil(Math.max(...ts)/5)*5+2,36);
  const y=t=>T+(mx-t)*ph/(mx-mn),xf=t=>x(Math.max(t,rg.now)),xm=t=>x(Math.min(t,rg.now));
@@ -87,6 +138,12 @@ function chart(hr){
    const anc=xx>W-R-18?'end':xx<L+18?'start':'middle';
    s+=`<text x="${xx.toFixed(1)}" y="${yy.toFixed(1)}" fill="#ffd166" font-size="10" font-weight="700" text-anchor="${anc}">${h.temperature}°</text>`;});
  }
+ if(pastPts.length){
+  const pts=pastPts.map(p=>[x(p[0]),y(p[1])]);
+  if(fpts.length){const xx=xf(tOf(fpts[0])),yy=y(fpts[0].temperature),last=pts[pts.length-1];
+   if(!last||Math.hypot(last[0]-xx,last[1]-yy)>0.6)pts.push([xx,yy]);}
+  if(pts.length>1)s+=`<polyline points="${pts.map(p=>p[0].toFixed(1)+','+p[1].toFixed(1)).join(' ')}" fill="none" stroke="#ffd166" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>`;
+ }
  if(obs.length>1){
   const pts=obs.map(o=>`${xm(o.t).toFixed(1)},${y(o.v).toFixed(1)}`).join(' ');
   const x0=xm(obs[0].t),x1=xm(obs[obs.length-1].t);
@@ -99,13 +156,20 @@ function chart(hr){
   s+=pill(xx-3,below?yy+16:yy-8,Math.round(lo.v)+'°','#5ff2ff',9,'end');
  }
  s+=A.front(rg);
- const aria='Temperature, rain and cloud on a shared clock from 24 hours ago through the NWS forecast. Cyan is measured at Gabriels, gold is the forecast, and the dashed line is now.';
+ const aria='Temperature, rain and cloud on a shared clock from 24 hours ago through the NWS forecast. Cyan is measured at Gabriels, gold is the forecast for both past and upcoming hours, and the dashed line is now.';
  return `<svg class="axis" viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMinYMin meet" role="img" aria-label="${aria}"><defs><linearGradient id="tgf" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffd16655"/><stop offset="1" stop-color="#ffd16600"/></linearGradient><linearGradient id="tgm" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#5ff2ff40"/><stop offset="1" stop-color="#5ff2ff00"/></linearGradient></defs>${s}</svg>`;}
 function legend(fc){const obs=(window.LPTempObs||[]).length;
  return `<div class="lg">${obs?'<span><i class="ob"></i>Measured °F</span>':''}<span><i class="tp"></i>Forecast °F</span><span><i class="fz"></i>Freezing</span><span><i class="rn"></i>Rain %</span>${fc.hasSky?'<span><i class="cd"></i>Cloud %</span>':''}</div>`;}
-function drawChart(fc){const el=$('chart');if(!el||!fc)return;el.innerHTML=chart(fc.hourly)+legend(fc);}
+function accTemp(){
+ const A=window.LPAxis;if(!A||!window.GBMiss)return '';
+ const n=GBMiss(h=>h.temp,window.LPTempObs||[],A.range(),samples=>{
+  const xs=samples.map(o=>o.v).filter(v=>v!=null&&isFinite(v));
+  if(xs.length<3)return null;return xs.reduce((a,b)=>a+b,0)/xs.length;});
+ return n==null?'':`<p class="acc">Avg miss ${n}°F</p>`;
+}
+function drawChart(fc){const el=$('chart');if(!el||!fc)return;el.innerHTML=chart(fc.hourly)+legend(fc)+accTemp();}
 window.redrawForecastChart=function(){if(lastFc)drawChart(lastFc);};
-function render(fc,stale){lastFc=fc;try{window.renderSummary&&renderSummary(fc);}catch(e){}
+function render(fc,stale){lastFc=fc;remember(fc);try{window.renderSummary&&renderSummary(fc);}catch(e){}
  window.renderNext12&&renderNext12(fc.hourly,fc.gridT);
  if(window.LPAxis){if(fc.hourly&&fc.hourly.length)LPAxis.setForecastEnd(Date.parse(fc.hourly[fc.hourly.length-1].startTime));LPAxis.syncNow();}
  window.renderWindFc&&renderWindFc(fc.hourly);
