@@ -197,7 +197,7 @@ function setMode(m){
 }
 
 let obsPts=null,fcPts=null,obsError='';
-let hourCache=null,hourOpen=false,pinHour=false,inspectKey=null,touchUntil=0;
+let hourCache=null,hourOpen=false,pinHour=false;
 const hourFmt=new Intl.DateTimeFormat('en-US',{timeZone:TZ,hourCycle:'h23',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit'});
 function localParts(ms){const g={};hourFmt.formatToParts(new Date(ms)).forEach(p=>{if(p.type!=='literal')g[p.type]=+p.value;});return g;}
 function localHourStart(ms){
@@ -269,6 +269,7 @@ function buildHours(){
 }
 function hours(){if(!hourCache)hourCache=buildHours();return hourCache;}
 function hourText(t){return wdOf(t)+' '+clk(hhOf(t));}
+window.LPHour={localHourStart,nextHourStart,hourText};
 function ntxt(v){if(!ok(v))return '—';const n=Math.round(v);return n<0?'−'+Math.abs(n):String(n);}
 function ctxt(v){const s=ntxt(v);return s==='—'?'—':s+'°';}
 function arrow(deg){
@@ -277,7 +278,6 @@ function arrow(deg){
 }
 function gustCls(g){if(!ok(g))return '';const n=Math.round(g);return n>=58?' g3':n>=45?' g2':n>=30?' g1':'';}
 function paintInspect(row){
- inspectKey=row.key;
  const root=$('wchart');if(!root)return;
  const g=root.querySelector('.wcross'),read=root.querySelector('.wread');if(!g||!read)return;
  const xx=xOf(row.xAt,windRange());
@@ -294,27 +294,20 @@ function paintInspect(row){
  read.innerHTML=`<b>${hourText(row.t)}</b><span class="${row.kind==='measured'?'k km':'k'}">${kind}</span><span>${spd}</span><span>gust ${ntxt(row.g)}</span>${dir}${chill}${fcst}`;
 }
 function hideInspect(){
- inspectKey=null;
  const root=$('wchart');if(!root)return;
  const g=root.querySelector('.wcross'),read=root.querySelector('.wread');
  if(g)g.setAttribute('visibility','hidden');
  if(read){read.hidden=true;read.replaceChildren();}
 }
-function snapHour(vx){
- const rg=windRange(),rows=hours();if(!rows.length)return null;
- const future=vx>=xOf(rg.now,rg);
- let pool=rows.filter(r=>future?r.kind==='forecast':r.kind==='measured');
- if(!pool.length)pool=rows;
- let best=pool[0],bd=1e9;
- pool.forEach(r=>{const d=Math.abs(xOf(r.xAt,rg)-vx);if(d<bd){bd=d;best=r;}});
- return best;
+function paintWindHour(hour){
+ if(!hour){hideInspect();return;}
+ const rows=hours();
+ let row=rows.find(r=>r.t===hour.t&&r.kind===hour.kind)||rows.find(r=>r.t===hour.t);
+ if(!row)row={key:hour.key,t:hour.t,kind:hour.kind,now:hour.now,s:null,g:null,d:null,chill:null,xAt:hour.xAt};
+ else row=Object.assign({},row,{xAt:hour.xAt,kind:hour.kind,now:hour.now});
+ paintInspect(row);
 }
-function showAt(e){
- const svg=$('wchart')&&$('wchart').querySelector('svg');if(!svg)return;
- const rect=svg.getBoundingClientRect();if(rect.width<20)return;
- const row=snapHour((e.clientX-rect.left)/rect.width*W);
- if(row)paintInspect(row);
-}
+window.paintWindHour=paintWindHour;
 function scrollNow(){
  const sc=$('whour'),row=sc&&sc.querySelector('tr.now');if(!row)return;
  const delta=row.getBoundingClientRect().top-sc.getBoundingClientRect().top;
@@ -351,54 +344,6 @@ function ensureHourUI(){
   b.setAttribute('aria-expanded',hourOpen?'true':'false');
   p.hidden=!hourOpen;
   if(hourOpen){pinHour=true;renderHourTable(true);}
- });
-}
-function bindInspect(){
- const root=$('wchart');if(!root||root.dataset.on)return;root.dataset.on='1';
- let lock=null,sx=0,sy=0,pid=null,on=false;
- const plotOf=()=>root.querySelector('.wplot');
- root.addEventListener('pointerdown',e=>{
-  if(!e.target.closest||!e.target.closest('.wplot'))return;
-  if(e.pointerType==='mouse'&&e.button!==0)return;
-  lock=null;on=true;sx=e.clientX;sy=e.clientY;pid=e.pointerId;
-  if(e.pointerType!=='mouse')touchUntil=Date.now()+900;
-  if(e.pointerType==='mouse'&&Date.now()>touchUntil)showAt(e);
- });
- root.addEventListener('pointerover',e=>{
-  if(e.pointerType!=='mouse'||Date.now()<touchUntil)return;
-  if(e.target.closest&&e.target.closest('.wplot'))showAt(e);
- });
- root.addEventListener('pointermove',e=>{
-  if(e.pointerType==='mouse'){
-   if(Date.now()<touchUntil)return;
-   if(e.target.closest&&e.target.closest('.wplot'))showAt(e);
-   return;
-  }
-  if(!on||e.pointerId!==pid)return;
-  const dx=e.clientX-sx,dy=e.clientY-sy;
-  if(!lock){
-   if(dx*dx+dy*dy<100)return;
-   lock=Math.abs(dx)>Math.abs(dy)?'x':'y';
-   if(lock==='y'){on=false;return;}
-   const plot=plotOf();if(plot&&plot.setPointerCapture)plot.setPointerCapture(e.pointerId);
-  }
-  if(lock==='x'){e.preventDefault();showAt(e);}
- },{passive:false});
- root.addEventListener('pointerup',e=>{
-  if(e.pointerType==='mouse'||!on||e.pointerId!==pid){on=false;return;}
-  const dx=e.clientX-sx,dy=e.clientY-sy;
-  if(lock==='x'||dx*dx+dy*dy<100){touchUntil=Date.now()+900;showAt(e);}
-  on=false;lock=null;
- });
- root.addEventListener('pointercancel',()=>{on=false;lock=null;});
- root.addEventListener('pointerout',e=>{
-  if(e.pointerType!=='mouse'||Date.now()<touchUntil)return;
-  const plot=plotOf();if(!plot)return;
-  if(e.relatedTarget&&plot.contains(e.relatedTarget))return;
-  hideInspect();
- });
- document.addEventListener('pointerdown',e=>{
-  if(!e.target.closest||!e.target.closest('#wchart .wplot'))hideInspect();
  });
 }
 function fcTrace(rg){
@@ -562,11 +507,11 @@ function drawWind(){
  const aria=win+' Solid lines are GABR measurements left of now; dashed lines are the NWS forecast, including hours already past. Arrows point downwind and the letter under each one is where the wind comes from.'
   +(pkObs?` Measured peak ${Math.round(pkObs.g)} mph.`:'')+(pkFc?` Forecast peak ${Math.round(pkFc.g)} mph.`:'');
   const vbH=H+(ribbon?DR:0);
-  const cross=`<g class="wcross" visibility="hidden" pointer-events="none" aria-hidden="true"><line x1="0" x2="0" y1="0" y2="${vbH}" stroke="#041825" stroke-width="5.5" vector-effect="non-scaling-stroke"/><line x1="0" x2="0" y1="0" y2="${vbH}" stroke="#fff" stroke-width="2.4" vector-effect="non-scaling-stroke"/></g>`;
+  const cross=window.LPScrub?LPScrub.cross(vbH):`<g class="wcross" visibility="hidden" pointer-events="none" aria-hidden="true"><line x1="0" x2="0" y1="0" y2="${vbH}" stroke="#041825" stroke-width="5.5" vector-effect="non-scaling-stroke"/><line x1="0" x2="0" y1="0" y2="${vbH}" stroke="#fff" stroke-width="2.4" vector-effect="non-scaling-stroke"/></g>`;
   el.innerHTML=`<div class="wplot"><svg class="axis" viewBox="0 0 ${W} ${vbH}" preserveAspectRatio="xMinYMin meet" role="img" aria-label="${aria}">${s}${ribbon}${cross}</svg></div><div class="wread" hidden aria-live="polite"></div><div class="lg"><span><i class="ws"></i>Speed</span><span><i class="wg"></i>Gust</span><span><i class="fd"></i>Dashed = forecast</span><span><i class="bw"></i>Watch 30+</span><span><i class="ba"></i>Advisory 45+</span><span><i class="bx"></i>Warning 58+</span><span>Arrow points downwind</span></div>${windAcc(rg)}<p class="whint">Drag sideways or hover for an hour.</p>`;
   ensureHourUI();
   if(hourOpen)renderHourTable(false);
-  if(inspectKey){const row=hours().find(r=>r.key===inspectKey);if(row)paintInspect(row);else hideInspect();}
+  if(window.LPScrub)LPScrub.restore();
   windNotes();
 }
 window.redrawWind=drawWind;
@@ -604,7 +549,6 @@ window.renderWindFc=function(hr){
  badge(fcPts);drawWind();
 };
 document.addEventListener('click',e=>{const b=e.target.closest('#spant button, #wspant button');if(!b)return;setMode(b.dataset.span);});
-bindInspect();
 syncChrome();
 setTimeout(measured,200);setInterval(measured,5*60*1000);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)measured();});
