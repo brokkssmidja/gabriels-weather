@@ -143,7 +143,16 @@ function paint(){
  const head=$('n12h');if(head)head.textContent=`Next ${N} hours`;
  if(hr.length<PAST+2){el.innerHTML='<div class="nod">Hourly forecast not available</div>';painting=false;return;}
  const fh=hr.filter(h=>!h._past),anyF=fh.some(h=>feelOf(h)!=null);
- el.innerHTML=chart(hr,frameW)+`<div class="lg"><span><i class="tp"></i>Forecast °F</span><span><i class="ob"></i>Observed (station)</span><span><i class="rn"></i>Rain %</span>${fh.some(h=>ok(h.sky))?'<span><i class="cd"></i>Cloud %</span>':''}<span><i class="fz"></i>Freezing</span><span>➤ Wind mph · g = gust</span>${anyF?'<span><i class="fl"></i>Feels like</span>':''}<span><i class="bw"></i>Watch 30+</span><span><i class="ba"></i>Advisory 45+</span><span><i class="bx"></i>Warning 58+</span></div><div class="n12x">${summary(fh)}</div>`;
+ let amt='';
+ if(window.wxPrecip&&fh.length){
+  const t0=Date.now(),t1=t0+N*HOUR,p=wxPrecip(window.GBFc,t0,t1);
+  const bits=[];
+  if(p.ice>=0.01)bits.push('🧊 '+p.ice.toFixed(2)+'" ice');
+  if(p.snow>=0.1)bits.push('❄️ '+p.snow.toFixed(1)+'" snow');
+  if(p.rain>=0.01&&(p.snow<0.1||p.rain>p.snow/8+0.04))bits.push((p.rain<0.995?p.rain.toFixed(2):p.rain.toFixed(1))+'" rain');
+  if(bits.length)amt=`<div class="n12amt">${bits.join(' · ')} expected</div>`;
+ }
+ el.innerHTML=chart(hr,frameW)+`<div class="lg"><span><i class="tp"></i>Forecast °F</span><span><i class="ob"></i>Observed (station)</span><span><i class="rn"></i>Rain %</span>${fh.some(h=>ok(h.sky))?'<span><i class="cd"></i>Cloud %</span>':''}<span><i class="fz"></i>Freezing</span><span>➤ Wind mph · g = gust</span>${anyF?'<span><i class="fl"></i>Feels like</span>':''}<span><i class="bw"></i>Watch 30+</span><span><i class="ba"></i>Advisory 45+</span><span><i class="bx"></i>Warning 58+</span></div>${amt}<div class="n12x">${summary(fh)}</div>`;
  painting=false;
 }
 window.renderNext12=function(hourly,gridT){if(hourly)last=hourly;if(gridT)lastG=gridT;if(obs===null){obs=[];loadObs();}paint();};
