@@ -84,6 +84,13 @@ function summarize(fc,now){
  const r=li>=0?A[li].risk:null;
  const chill=coldChill(fc.hourly,now);
  if(chill){const n=chill.v<0?'−'+Math.abs(chill.v):String(chill.v);s+=' Wind chill '+n+'°F around '+hm(chill.t)+'.';}
+ if(typeof wxPrecip==='function'){
+  const p=wxPrecip(fc,now,now+48*H),bits=[];
+  if(p.snow>=0.5)bits.push('about '+p.snow.toFixed(1)+'" of snow');
+  if(p.rain>=0.1&&(p.snow<0.5||p.rain>p.snow/8+0.04))bits.push('about '+(p.rain<0.995?p.rain.toFixed(2):p.rain.toFixed(1))+'" of rain');
+  if(p.ice>=0.01)bits.push('about '+p.ice.toFixed(2)+'" of ice');
+  if(bits.length)s+=' '+bits.join(' and ').replace(/^a/,'A')+'.';
+ }
  return{text:s,accent:r?r.c:null,kind:r?r.kind:null};}
 root.wxSummarize=summarize;
 if(typeof document!=='undefined'){let last=null;

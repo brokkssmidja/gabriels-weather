@@ -28,6 +28,22 @@ h2{font-size:1rem;font-weight:600;margin:20px 0 8px;text-align:left;opacity:.9}
 .n12s{overflow:hidden}
 .n12x{display:flex;flex-direction:column;gap:3px;margin-top:8px;font-size:.75rem;text-align:left;opacity:.9}.c .n12x span{font-size:.75rem}.n12x b{display:inline;font-size:.75rem;opacity:.85;font-weight:600}
 .wsum{font-size:1.06rem;line-height:1.4;margin:6px 0 4px;padding:9px 12px;border-radius:12px;background:#ffffff14;border-left:4px solid #ffffff44;text-align:left}.wsum.a-frost{border-left-color:#7fd8ff;background:rgba(127,216,255,.10)}.wsum.a-rain,.wsum.a-snow{border-left-color:#2b7bd6;background:rgba(43,123,214,.16)}.wsum.a-snow{border-left-color:#9fd3ff}.wsum.a-yellow{border-left-color:#ffd166;background:rgba(255,214,102,.10)}.wsum.a-orange{border-left-color:#ff9f43;background:rgba(255,159,67,.12)}.wsum.a-red{border-left-color:#ff6b6b;background:rgba(255,90,90,.14)}
+#alerts{display:flex;flex-direction:column;gap:6px;margin:0 0 8px;text-align:left}
+#alerts[hidden]{display:none !important}
+.al{border-radius:10px;border:1px solid #ffffff33;background:#ffffff12;overflow:hidden}
+.al.warn{border-color:#ff8a8a99;background:rgba(255,90,90,.16)}
+.al.watch{border-color:#ffd16699;background:rgba(255,214,102,.12)}
+.al.note{border-color:#9fd3ff66;background:rgba(159,211,255,.10)}
+.al summary{list-style:none;cursor:pointer;padding:7px 10px;font-size:.86rem;font-weight:650;line-height:1.3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.al summary::-webkit-details-marker{display:none}
+.al.warn summary{color:#ffb4b4}.al.watch summary{color:#ffd166}.al.note summary{color:#cfe8ff}
+.al summary::after{content:"▸";float:right;opacity:.7;font-weight:500;margin-left:8px}
+.al[open] summary::after{content:"▾"}
+.alp{padding:0 10px 9px;font-size:.78rem;line-height:1.35}
+.alh{font-weight:600;margin-bottom:4px}
+.ald{opacity:.88;white-space:pre-wrap;max-height:9.2em;overflow:auto}
+.day .amt{color:#cfe8ff;font-size:.78rem;font-weight:650;margin-top:2px}
+.n12amt{font-size:.78rem;text-align:left;margin:6px 2px 0;color:#cfe8ff;font-weight:600}
 .nav{display:flex;justify-content:center;align-items:center;flex-wrap:nowrap;gap:clamp(1px,.4vw,2px);margin:0 0 6px;white-space:nowrap;font-size:clamp(.62rem,3.15vw,.88rem)}.nav i{font-style:normal;opacity:.45;font-size:.85em}.nv{display:inline-flex;align-items:center;min-height:40px;padding:0 clamp(4px,1.55vw,13px);border-radius:20px;font-size:1em;font-weight:500;color:#cfe3f2;text-decoration:none;white-space:nowrap}a.nv:hover,a.nv:focus-visible{background:#ffffff1a;color:#fff}.nv.on{background:#ffffff26;color:#fff;font-weight:700;cursor:default}
 .windnow{grid-column:1 / -1}.windrow{display:flex;align-items:center;gap:12px;margin-top:2px}
 .warrow{width:48px;height:48px;flex:none;border-radius:50%;background:#ffffff1f;display:flex;align-items:center;justify-content:center}
@@ -76,6 +92,7 @@ h2{font-size:1rem;font-weight:600;margin:20px 0 8px;text-align:left;opacity:.9}
 <nav class="nav" aria-label="Weather sites"><a class="nv" href="../lp-weather/">Lake Placid</a><i aria-hidden="true">·</i><span class="nv on" aria-current="page">Gabriels</span><i aria-hidden="true">·</i><a class="nv" href="../whiteface-weather/">Whiteface</a><i aria-hidden="true">·</i><a class="nv" href="https://brokkssmidja.github.io/lp-weather/nyc/">NYC</a><i aria-hidden="true">·</i><a class="nv" href="https://brokkssmidja.github.io/lp-weather/webcams/">Webcams</a></nav>
 <h1>Gabriels · NYS Mesonet</h1>
 <div id="temp">--°</div><div id="tempc">--°C</div><div id="feels">&nbsp;</div><div id="wbadge" hidden></div>
+<div id="alerts" hidden></div>
 <div id="wsum" class="wsum" hidden></div>
 <div class="n12hd"><h2><span id="n12h">Next 12 hours</span> · NWS</h2><div id="n12t" class="tg"><button data-n="6">6h</button><button data-n="12" class="on">12h</button></div></div>
 <div class="c chart"><b>Hourly · forecast vs observed temp, rain, cloud cover &amp; wind</b><div id="n12"><div class="nod">Loading…</div></div></div>
@@ -109,4 +126,4 @@ h2{font-size:1rem;font-weight:600;margin:20px 0 8px;text-align:left;opacity:.9}
 <button id="refresh">↻ Refresh</button>
 <div id="time"></div><div id="err"></div>
 <p><a href="https://www.nysmesonet.org/weather/local#network=nysm&stid=gabr" target="_blank" rel="noopener">Full Mesonet page →</a></p>
-</main><script src="app.js?v=13"></script><script src="wind.js?v=13"></script><script src="rose.js?v=13"></script><script src="next12.js?v=13"></script><script src="summary.js?v=13"></script><script src="forecast.js?v=13"></script></body></html>
+</main><script src="app.js?v=14"></script><script src="wind.js?v=14"></script><script src="rose.js?v=14"></script><script src="next12.js?v=14"></script><script src="summary.js?v=14"></script><script src="forecast.js?v=14"></script><script src="alerts.js?v=14"></script></body></html>
