@@ -219,7 +219,8 @@ function chart(hr){
  }
  s+=A.front(rg);
  const aria='Temperature, rain and cloud on a shared clock from 24 hours ago through the NWS forecast. Cyan is measured at Gabriels, gold is the forecast for both past and upcoming hours, and the dashed line is now.';
- return `<svg class="axis" viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMinYMin meet" role="img" aria-label="${aria}"><defs><linearGradient id="tgf" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffd16655"/><stop offset="1" stop-color="#ffd16600"/></linearGradient><linearGradient id="tgm" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#5ff2ff40"/><stop offset="1" stop-color="#5ff2ff00"/></linearGradient></defs>${s}</svg>`;}
+ const cross=window.LPScrub?LPScrub.cross(H):`<g class="wcross" visibility="hidden" pointer-events="none" aria-hidden="true"><line x1="0" x2="0" y1="0" y2="${H}" stroke="#041825" stroke-width="5.5" vector-effect="non-scaling-stroke"/><line x1="0" x2="0" y1="0" y2="${H}" stroke="#fff" stroke-width="2.4" vector-effect="non-scaling-stroke"/></g>`;
+ return `<svg class="axis" viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMinYMin meet" role="img" aria-label="${aria}"><defs><linearGradient id="tgf" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffd16655"/><stop offset="1" stop-color="#ffd16600"/></linearGradient><linearGradient id="tgm" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#5ff2ff40"/><stop offset="1" stop-color="#5ff2ff00"/></linearGradient></defs>${s}${cross}</svg>`;}
 function legend(fc){const obs=(window.LPTempObs||[]).length;
  return `<div class="lg">${obs?'<span><i class="ob"></i>Measured °F</span>':''}<span><i class="tp"></i>Forecast °F</span><span><i class="fz"></i>Freezing</span><span><i class="rn"></i>Rain %</span>${fc.hasSky?'<span><i class="cd"></i>Cloud %</span>':''}</div>`;}
 function accTemp(){
@@ -229,7 +230,60 @@ function accTemp(){
   if(xs.length<3)return null;return xs.reduce((a,b)=>a+b,0)/xs.length;});
  return n==null?'':`<p class="acc">Avg miss ${n}°F</p>`;
 }
-function drawChart(fc){const el=$('chart');if(!el||!fc)return;el.innerHTML=chart(fc.hourly)+legend(fc)+accTemp();}
+function forecastPeriod(t){
+ const hr=(lastFc&&lastFc.hourly)||[];
+ return hr.find(h=>Date.parse(h.startTime)===t)||hr.find(h=>{
+  const a=Date.parse(h.startTime);return isFinite(a)&&window.LPHour&&LPHour.localHourStart(a)===t;
+ })||null;
+}
+function forecastHourTemp(t){
+ const h=forecastPeriod(t);
+ if(h&&h.temperature!=null&&isFinite(h.temperature))return +h.temperature;
+ const g=lastFc&&lastFc.gridT&&lastFc.gridT[t];
+ return g!=null&&isFinite(+g)?+g:null;
+}
+function measuredHourTemp(t){
+ const end=window.LPHour?LPHour.nextHourStart(t):t+36e5;
+ const xs=(window.LPTempObs||[]).filter(o=>o&&o.t>=t&&o.t<end&&o.v!=null&&isFinite(o.v));
+ if(xs.length)return xs.reduce((a,o)=>a+o.v,0)/xs.length;
+ const saved=window.GBShown&&window.GBShown[t];
+ if(saved&&saved.temp!=null&&isFinite(+saved.temp))return +saved.temp;
+ return forecastHourTemp(t);
+}
+function paintTempInspect(hour){
+ const root=$('chart');if(!root)return;
+ const read=root.querySelector('.wread');if(!read)return;
+ if(!hour){read.hidden=true;read.replaceChildren();return;}
+ read.hidden=false;
+ read.classList.toggle('meas',hour.kind==='measured');
+ const kind=(hour.now?'now · ':'')+(hour.kind==='measured'?'measured':'forecast');
+ const temp=hour.kind==='measured'?measuredHourTemp(hour.t):forecastHourTemp(hour.t);
+ const tstr=temp==null||!isFinite(temp)?'—':Math.round(temp)+'°';
+ const time=window.LPHour?LPHour.hourText(hour.t):'';
+ let extra='';
+ if(hour.kind==='forecast'){
+  const h=forecastPeriod(hour.t);
+  const pop=h&&h.probabilityOfPrecipitation&&h.probabilityOfPrecipitation.value;
+  const sky=h&&h.sky;
+  const end=window.LPHour?LPHour.nextHourStart(hour.t):hour.t+36e5;
+  const amt=window.wxPrecip?wxPrecip(lastFc,hour.t,end):null;
+  const bits=[];
+  if(pop!=null&&isFinite(+pop))bits.push(`<span>rain ${Math.round(+pop)}%</span>`);
+  if(sky!=null&&isFinite(+sky))bits.push(`<span>cloud ${Math.round(+sky)}%</span>`);
+  if(amt&&window.fmtPrecip){const txt=fmtPrecip(amt.rain,amt.snow,amt.ice);if(txt)bits.push(`<span>${txt}</span>`);}
+  extra=bits.join('');
+ }
+ read.innerHTML=`<b>${time}</b><span class="${hour.kind==='measured'?'k km':'k'}">${kind}</span><span>${tstr}</span>${extra}`;
+}
+window.paintTempInspect=paintTempInspect;
+function drawChart(fc){
+ const el=$('chart');if(!el||!fc)return;
+ const svg=chart(fc.hourly);
+ if(!svg||svg.charAt(0)!=='<'){el.innerHTML=svg||'';return;}
+ if(svg.indexOf('<svg')!==0){el.innerHTML=svg+legend(fc)+accTemp();return;}
+ el.innerHTML=`<div class="wplot">${svg}</div><div class="wread" hidden aria-live="polite"></div>`+legend(fc)+accTemp()+'<p class="whint">Drag sideways or hover for an hour.</p>';
+ window.LPScrub&&LPScrub.restore();
+}
 window.redrawForecastChart=function(){if(lastFc)drawChart(lastFc);};
 function render(fc,stale){lastFc=hydrateAmt(fc);window.GBFc=lastFc;remember(lastFc);try{window.renderSummary&&renderSummary(lastFc);}catch(e){}
  window.renderNext12&&renderNext12(lastFc.hourly,lastFc.gridT);
