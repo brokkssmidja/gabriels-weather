@@ -45,10 +45,12 @@ function cross(vbH){
 }
 function roots(){return [document.getElementById('chart'),document.getElementById('wchart')].filter(Boolean);}
 function paintCross(root,hour){
- const g=root&&root.querySelector('.wcross');if(!g)return;
- if(!hour){g.setAttribute('visibility','hidden');return;}
- g.setAttribute('transform','translate('+xOf(hour).toFixed(1)+',0)');
- g.setAttribute('visibility','visible');
+ const gs=root?[...root.querySelectorAll('.wcross')]:[];
+ gs.forEach(g=>{
+  if(!hour){g.setAttribute('visibility','hidden');return;}
+  g.setAttribute('transform','translate('+xOf(hour).toFixed(1)+',0)');
+  g.setAttribute('visibility','visible');
+ });
 }
 let current=null,touchUntil=0;
 function show(hour){
@@ -70,7 +72,9 @@ function hide(){
 }
 function restore(){if(current)show(current);else hide();}
 function showAt(e,root){
- const svg=root&&root.querySelector('svg');if(!svg||!window.LPAxis)return;
+ const plot=e&&e.target&&e.target.closest&&e.target.closest('.wplot');
+ const svg=(plot&&plot.querySelector('svg'))||(root&&root.querySelector('svg'));
+ if(!svg||!window.LPAxis)return;
  const rect=svg.getBoundingClientRect();if(rect.width<20)return;
  const hour=hourAt((e.clientX-rect.left)/rect.width*W());
  if(hour)show(hour);
