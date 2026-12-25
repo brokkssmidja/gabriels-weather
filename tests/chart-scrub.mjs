@@ -157,17 +157,20 @@ const PROBE = `(() => {
   const shown = {
     hour: S.current(),
     mappedX: S.xOf(futHour),
-    temp: parseX('#chart .wcross'),
+    temp: parseX('#chart svg.axis .wcross'),
+    amt: parseX('#chart svg.amtaxis .wcross'),
     wind: parseX('#wchart .wcross'),
     tempRead: readout('#chart .wread'),
     windRead: readout('#wchart .wread'),
+    amtNone: !!document.querySelector('#chart .amtnone'),
     hint: !!(document.querySelector('#chart .whint') && /Drag sideways or hover for an hour/.test(document.querySelector('#chart .whint').textContent)),
     tempPlot: !!document.querySelector('#chart .wplot'),
     touch: getComputedStyle(document.querySelector('#chart .wplot')).touchAction,
   };
   S.hide();
   const hidden = {
-    temp: parseX('#chart .wcross'),
+    temp: parseX('#chart svg.axis .wcross'),
+    amt: parseX('#chart svg.amtaxis .wcross'),
     wind: parseX('#wchart .wcross'),
     tempRead: readout('#chart .wread'),
     windRead: readout('#wchart .wread'),
@@ -194,6 +197,11 @@ function checkProbe(probe, span, viewport) {
   almost(probe.shown.temp.x, probe.shown.wind.x, 0.05, `${viewport} ${span}: synced viewBox x`);
   almost(probe.shown.temp.x, probe.shown.mappedX, 0.05, `${viewport} ${span}: temp x matches lookup`);
   almost(probe.shown.temp.screen, probe.shown.wind.screen, 1.5, `${viewport} ${span}: synced screen x`);
+  if (!probe.shown.amtNone) {
+    assert(probe.shown.amt.vis === 'visible', `${viewport} ${span}: strip hour line visible`);
+    almost(probe.shown.temp.x, probe.shown.amt.x, 0.05, `${viewport} ${span}: strip synced viewBox x`);
+    almost(probe.shown.temp.screen, probe.shown.amt.screen, 1.5, `${viewport} ${span}: strip synced screen x`);
+  }
   assert(!probe.shown.tempRead.hidden && probe.shown.tempRead.text, `${viewport} ${span}: temp readout`);
   assert(!probe.shown.windRead.hidden && probe.shown.windRead.text, `${viewport} ${span}: wind readout`);
   assert(/forecast/i.test(probe.shown.tempRead.text), `${viewport} ${span}: temp readout kind`);
@@ -203,6 +211,7 @@ function checkProbe(probe, span, viewport) {
   assert(probe.shown.tempPlot, `${viewport} ${span}: temp plot wrapper`);
   assert(/pan-y/.test(probe.shown.touch), `${viewport} ${span}: touch-action ${probe.shown.touch}`);
   assert(probe.hidden.temp.vis === 'hidden' && probe.hidden.wind.vis === 'hidden', `${viewport} ${span}: hide clears lines`);
+  if (!probe.shown.amtNone) assert(probe.hidden.amt.vis === 'hidden', `${viewport} ${span}: hide clears strip line`);
   assert(probe.hidden.tempRead.hidden && probe.hidden.windRead.hidden, `${viewport} ${span}: hide clears readouts`);
 }
 

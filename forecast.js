@@ -41,6 +41,62 @@ window.wxPrecip=function(fc,start,end){
 };
 function fmtRain(n){return (n<0.995?n.toFixed(2):n.toFixed(1))+'"';}
 function fmtSnow(n){return n.toFixed(1)+'"';}
+// Rain leftover after snow: snow-dominant blocks use that block's snowfall/QPF
+// ratio so leftover rain clamps to 0. Mixed blocks (ratio under 10:1) convert
+// snow at the typical 10:1 so leftover liquid still shows as rain.
+function splitRainSnow(qpfIn,snowIn){
+ const qpf=Math.max(0,+qpfIn||0),snow=Math.max(0,+snowIn||0);
+ if(snow<0.05)return {rain:qpf,snow:0,ratio:null};
+ const ratio=qpf>1e-6?snow/qpf:10;
+ const conv=Math.max(ratio,10);
+ const rain=Math.max(0,qpf-snow/conv);
+ return {rain:rain<1e-6?0:rain,snow,ratio};
+}
+function precipBlocks(fc,start,end){
+ const qpf=fc&&fc.qpf||[],snow=fc&&fc.snow||[],seen=new Map();
+ qpf.concat(snow).forEach(b=>{
+  if(!b||!(b.t1>start&&b.t0<end))return;
+  seen.set(b.t0+':'+b.t1,{t0:b.t0,t1:b.t1});
+ });
+ return [...seen.values()].sort((a,b)=>a.t0-b.t0).map(b=>{
+  const q=accum(qpf,b.t0,b.t1),s=accum(snow,b.t0,b.t1),sp=splitRainSnow(q,s);
+  return {t0:b.t0,t1:b.t1,qpf:q,rain:sp.rain,snow:sp.snow,ratio:sp.ratio};
+ });
+}
+function precipSplitTotals(fc,start,end){
+ let rain=0,snow=0;
+ precipBlocks(fc,start,end).forEach(b=>{
+  const o0=Math.max(start,b.t0),o1=Math.min(end,b.t1);
+  if(!(o1>o0)||!(b.t1>b.t0))return;
+  const f=(o1-o0)/(b.t1-b.t0);
+  rain+=b.rain*f;snow+=b.snow*f;
+ });
+ return {rain,snow};
+}
+function totalsWindow(rg){
+ if(rg.mode==='48h')return {start:rg.now,end:rg.now+24*36e5,label:'Next 24 h'};
+ return {start:rg.now,end:rg.t1,label:'Next 8 days'};
+}
+function totalsText(label,tot){
+ const bits=[];
+ if(tot.rain>=0.01)bits.push(fmtRain(tot.rain)+' rain');
+ if(tot.snow>=0.1)bits.push(fmtSnow(tot.snow)+' snow');
+ return bits.length?label+': '+bits.join(' · '):'';
+}
+function niceRainMax(v){
+ v=Math.max(0.25,+v||0);
+ if(v<=0.25)return 0.25;if(v<=0.5)return 0.5;if(v<=1)return 1;
+ return Math.ceil(v*2)/2;
+}
+function niceSnowMax(v){
+ v=Math.max(2,+v||0);
+ if(v<=2)return 2;if(v<=4)return 4;if(v<=6)return 6;if(v<=8)return 8;if(v<=12)return 12;
+ return Math.ceil(v/4)*4;
+}
+window.wxSplitPrecip=splitRainSnow;
+window.wxPrecipBlocks=precipBlocks;
+window.wxPrecipSplitTotals=precipSplitTotals;
+window.wxPrecipTotalsText=totalsText;
 function amtBit(p){
  const rain=+(p.qpfIn||0),snow=+(p.snowIn||0),ice=+(p.iceIn||0);
  const txt=((p.shortForecast||'')+' '+(p.detailedForecast||'')).toLowerCase();
@@ -270,18 +326,60 @@ function paintTempInspect(hour){
   const bits=[];
   if(pop!=null&&isFinite(+pop))bits.push(`<span>rain ${Math.round(+pop)}%</span>`);
   if(sky!=null&&isFinite(+sky))bits.push(`<span>cloud ${Math.round(+sky)}%</span>`);
-  if(amt&&window.fmtPrecip){const txt=fmtPrecip(amt.rain,amt.snow,amt.ice);if(txt)bits.push(`<span>${txt}</span>`);}
+  if(amt){
+   const sp=splitRainSnow(amt.rain,amt.snow);
+   if(sp.snow>=0.05)bits.push(`<span>❄️ ${fmtSnow(sp.snow)}</span>`);
+   if(sp.rain>=0.01)bits.push(`<span>${fmtRain(sp.rain)} rain</span>`);
+   if(amt.ice>=0.01)bits.push(`<span>🧊 ${amt.ice.toFixed(2)}"</span>`);
+  }
   extra=bits.join('');
  }
  read.innerHTML=`<b>${time}</b><span class="${hour.kind==='measured'?'k km':'k'}">${kind}</span><span>${tstr}</span>${extra}`;
 }
 window.paintTempInspect=paintTempInspect;
+function amtStrip(fc){
+ const A=window.LPAxis;if(!A||!fc)return '';
+ const rg=A.range(),win=totalsWindow(rg);
+ const vis=precipBlocks(fc,rg.t0,rg.t1).filter(b=>b.t1>rg.now&&(b.rain>=0.005||b.snow>=0.05));
+ const tot=precipSplitTotals(fc,win.start,win.end);
+ const head=totalsText(win.label,tot);
+ if(!vis.length&&tot.rain<0.01&&tot.snow<0.1)return '<div class="amtstrip"><p class="amtnone">No rain or snow forecast</p></div>';
+ const {W,L,R}=A,H=78,T=14,B=8,yb=H-B,ph=yb-T;
+ const x=t=>A.x(t,rg),xn=x(rg.now);
+ const rainMax=niceRainMax(Math.max(0,...vis.map(b=>b.rain)));
+ const snowMax=niceSnowMax(Math.max(0,...vis.map(b=>b.snow)));
+ const yR=v=>yb-Math.max(0,v)/rainMax*ph,yS=v=>yb-Math.max(0,v)/snowMax*ph;
+ let s=`<rect class="plotbox" x="${L}" y="${T}" width="${W-L-R}" height="${ph}" fill="none"/>`;
+ s+=`<rect class="pastshade" x="${L}" y="${T}" width="${Math.max(0,xn-L).toFixed(1)}" height="${ph}" fill="rgba(255,255,255,0.10)"/>`;
+ s+=`<text x="${L-4}" y="${T+3}" fill="#7eb6ea" font-size="8" text-anchor="end">${rainMax}"</text>`;
+ s+=`<text x="${L-4}" y="${yb+3}" fill="#7eb6ea" font-size="8" text-anchor="end">0</text>`;
+ s+=`<text x="${W-R+3}" y="${T+3}" fill="#e8f4ff" font-size="8">${snowMax}"</text>`;
+ s+=`<text x="${W-R+3}" y="${yb+3}" fill="#e8f4ff" font-size="8">0</text>`;
+ vis.forEach(b=>{
+  const x0=x(Math.max(b.t0,rg.t0)),x1=x(Math.min(b.t1,rg.t1)),w=x1-x0;
+  if(w<0.4)return;
+  const both=b.rain>=0.005&&b.snow>=0.05,gap=Math.min(1.1,w*0.1),inner=Math.max(0.6,w-gap);
+  const draw=(x,bw,top,fill)=>{const h=Math.max(1.4,yb-top);s+=`<rect x="${x.toFixed(1)}" y="${(yb-h).toFixed(1)}" width="${bw.toFixed(1)}" height="${h.toFixed(1)}" fill="${fill}"/>`;};
+  if(both){
+   const hw=inner/2;
+   draw(x0+gap/2,hw,yR(b.rain),'#2b7bd6');
+   draw(x0+gap/2+hw,hw,yS(b.snow),'#e8f4ff');
+  }else if(b.snow>=0.05)draw(x0+gap/2,inner,yS(b.snow),'#e8f4ff');
+  else if(b.rain>=0.005)draw(x0+gap/2,inner,yR(b.rain),'#2b7bd6');
+ });
+ s+=`<line x1="${L}" x2="${W-R}" y1="${yb}" y2="${yb}" stroke="#ffffff3a" stroke-width="1"/>`;
+ s+=`<line class="nowline" x1="${xn.toFixed(1)}" x2="${xn.toFixed(1)}" y1="2" y2="${yb}" stroke="#f4f8ff" stroke-width="1.25" stroke-dasharray="3 2.5"/>`;
+ const aria='Forecast rain and snow amounts on the same clock as the temperature chart. Blue bars are rain in inches of water; white bars are snow in inches of snow depth. The dashed line is now.';
+ const cross=window.LPScrub?LPScrub.cross(H):`<g class="wcross" visibility="hidden" pointer-events="none" aria-hidden="true"><line x1="0" x2="0" y1="0" y2="${H}" stroke="#041825" stroke-width="5.5" vector-effect="non-scaling-stroke"/><line x1="0" x2="0" y1="0" y2="${H}" stroke="#fff" stroke-width="2.4" vector-effect="non-scaling-stroke"/></g>`;
+ const hd=head?`<div class="amthd">${head}</div>`:'';
+ return `<div class="amtstrip">${hd}<div class="wplot"><svg class="axis amtaxis" viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMinYMin meet" role="img" aria-label="${aria}">${s}${cross}</svg></div><p class="amtlg">Rain, inches of water · Snow, inches of snow</p><details class="amthow"><summary>How this works</summary><p>Snow depth comes from NWS's snow-to-liquid ratio (~10:1 typical).</p></details></div>`;
+}
 function drawChart(fc){
  const el=$('chart');if(!el||!fc)return;
  const svg=chart(fc.hourly);
- if(!svg||svg.charAt(0)!=='<'){el.innerHTML=svg||'';return;}
- if(svg.indexOf('<svg')!==0){el.innerHTML=svg+legend(fc)+accTemp();return;}
- el.innerHTML=`<div class="wplot">${svg}</div><div class="wread" hidden aria-live="polite"></div>`+legend(fc)+accTemp()+'<p class="whint">Drag sideways or hover for an hour.</p>';
+ if(!svg||svg.charAt(0)!=='<'){el.innerHTML=(svg||'')+amtStrip(fc);return;}
+ if(svg.indexOf('<svg')!==0){el.innerHTML=svg+legend(fc)+accTemp()+amtStrip(fc);return;}
+ el.innerHTML=`<div class="wplot">${svg}</div><div class="wread" hidden aria-live="polite"></div>`+legend(fc)+accTemp()+'<p class="whint">Drag sideways or hover for an hour.</p>'+amtStrip(fc);
  window.LPScrub&&LPScrub.restore();
 }
 window.redrawForecastChart=function(){if(lastFc)drawChart(lastFc);};

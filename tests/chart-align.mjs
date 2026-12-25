@@ -124,8 +124,10 @@ async function connect(wsUrl) {
 const SNAPSHOT = `(() => {
   const A = window.LPAxis;
   const tSvg = document.querySelector('#chart svg.axis');
+  const aSvg = document.querySelector('#chart svg.amtaxis');
   const wSvg = document.querySelector('#wchart svg.axis');
   const tNow = tSvg && tSvg.querySelector('.nowline');
+  const aNow = aSvg && aSvg.querySelector('.nowline');
   const wNow = wSvg && wSvg.querySelector('.nowline');
   const rg = A && A.range();
   const wr = A && A.windRange();
@@ -152,11 +154,15 @@ const SNAPSHOT = `(() => {
     tempVb: tSvg && tSvg.getAttribute('viewBox'),
     windVb: wSvg && wSvg.getAttribute('viewBox'),
     tempSvg: tSvg && box(tSvg),
+    amtSvg: aSvg && box(aSvg),
     windSvg: wSvg && box(wSvg),
     tempNow: tNow && tNow.getBoundingClientRect().x,
+    amtNow: aNow && aNow.getBoundingClientRect().x,
     windNow: wNow && wNow.getBoundingClientRect().x,
     tempNowAttr: tNow && tNow.getAttribute('x1'),
+    amtNowAttr: aNow && aNow.getAttribute('x1'),
     windNowAttr: wNow && wNow.getAttribute('x1'),
+    amtNone: !!document.querySelector('#chart .amtnone'),
     ribbonNow: (() => {
       if (!wSvg) return null;
       const lines = [...wSvg.querySelectorAll('line')].filter(l => l.getAttribute('stroke-dasharray') === '3 2.5');
@@ -191,6 +197,13 @@ function checkAligned(snap, span, viewport) {
   almost(snap.tempSvg.x, snap.windSvg.x, 0.5, `${viewport} ${span}: svg css left`);
   almost(snap.tempNow, snap.windNow, 1, `${viewport} ${span}: rendered now x`);
   almost(+snap.tempNowAttr, +snap.windNowAttr, 0.05, `${viewport} ${span}: now x1 attr`);
+  if (!snap.amtNone) {
+    assert(snap.amtSvg, `${viewport} ${span}: missing precip strip`);
+    almost(snap.tempSvg.w, snap.amtSvg.w, 0.5, `${viewport} ${span}: strip css width`);
+    almost(snap.tempSvg.x, snap.amtSvg.x, 0.5, `${viewport} ${span}: strip css left`);
+    almost(snap.tempNow, snap.amtNow, 1, `${viewport} ${span}: strip now x`);
+    almost(+snap.tempNowAttr, +snap.amtNowAttr, 0.05, `${viewport} ${span}: strip now x1`);
+  }
   if (snap.ribbonNow && snap.ribbonNow.length) {
     snap.ribbonNow.forEach(x => almost(x, +snap.tempNowAttr, 0.05, `${viewport} ${span}: ribbon now`));
   }
