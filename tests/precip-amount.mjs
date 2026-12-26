@@ -157,7 +157,9 @@ const UNIT = `(() => {
   const textSnow = wxPrecipTotalsText('Next 24 h', {rain: 0, snow: 3.5});
   const textRain = wxPrecipTotalsText('Next 8 days', {rain: 0.40, snow: 0});
   const textNone = wxPrecipTotalsText('Next 24 h', {rain: 0, snow: 0});
-  return {rainOnly, snowOnly, mixed, drySnow, tinySnow, tot, half, textBoth, textSnow, textRain, textNone};
+  const headSnow = wxSnowStripHead('Next 8 days', {rain: 0, snow: 12.2});
+  const headBoth = wxSnowStripHead('Next 24 h', {rain: 0.40, snow: 3.5});
+  return {rainOnly, snowOnly, mixed, drySnow, tinySnow, tot, half, textBoth, textSnow, textRain, textNone, headSnow, headBoth};
 })()`;
 
 function checkUnit(u) {
@@ -177,6 +179,8 @@ function checkUnit(u) {
   assert(u.textSnow === 'Next 24 h: 3.5" snow', `snow text ${u.textSnow}`);
   assert(u.textRain === 'Next 8 days: 0.40" rain', `rain text ${u.textRain}`);
   assert(u.textNone === '', `none text ${u.textNone}`);
+  assert(u.headSnow === 'Snow next 8 days: 12.2"', `snow head ${u.headSnow}`);
+  assert(u.headBoth === 'Snow next 24 h: 3.5" · 0.40" rain', `both head ${u.headBoth}`);
 }
 
 const LIVE = `(() => {
@@ -195,11 +199,17 @@ const LIVE = `(() => {
     ? {start: rg.now, end: rg.now + 24*3600e3, label: 'Next 24 h'}
     : {start: rg.now, end: rg.t1, label: 'Next 8 days'};
   const tot = wxPrecipSplitTotals(GBFc, win.start, win.end);
+  const weekSnow = wxPrecipSplitTotals(GBFc, rg.now, rg.now + 8*24*3600e3).snow;
   const futHour = LPScrub.hours().find(h => h.kind === 'forecast' && h.t >= rg.now + 2*3600e3);
   if (futHour) LPScrub.show(futHour);
   const read = document.querySelector('#chart .wread');
   const hourAmt = futHour ? wxPrecip(GBFc, futHour.t, LPHour.nextHourStart(futHour.t)) : null;
   const split = hourAmt ? wxSplitPrecip(hourAmt.rain, hourAmt.snow) : null;
+  const soFar = futHour ? wxPrecipSplitTotals(GBFc, rg.now, LPHour.nextHourStart(futHour.t)) : null;
+  const cum = svg && svg.querySelector('.snowcum');
+  const cumLab = svg && svg.querySelector('.snowcumlab');
+  const dayLabs = svg ? [...svg.querySelectorAll('.amtday')].map(t => t.textContent.trim()) : [];
+  const banner = document.getElementById('snowban');
   return {
     mode: A.mode,
     hasStrip: !!strip,
@@ -210,12 +220,20 @@ const LIVE = `(() => {
     how: how && how.textContent.replace(/\\s+/g, ' ').trim(),
     bars,
     tot,
-    expectHead: wxPrecipTotalsText(win.label, tot),
+    weekSnow,
+    expectHead: wxSnowStripHead(win.label, tot),
     read: read && !read.hidden ? read.textContent.trim() : '',
     split,
+    soFar,
     stripH: svg ? svg.getBoundingClientRect().height : 0,
+    viewH: svg ? +((svg.getAttribute('viewBox') || '').split(' ')[3] || 0) : 0,
     snowBars: bars.filter(f => f === '#e8f4ff').length,
     rainBars: bars.filter(f => f === '#2b7bd6').length,
+    hasCum: !!cum,
+    cumLab: cumLab && cumLab.textContent.trim(),
+    dayLabs,
+    bannerHidden: !banner || banner.hidden,
+    banner: banner && !banner.hidden ? banner.textContent.trim() : '',
   };
 })()`;
 
@@ -233,12 +251,30 @@ function checkLive(live, span, viewport) {
   if (live.tot.rain < 0.01) assert(!/rain/.test(live.head || ''), `${viewport} ${span}: zero rain hidden`);
   if (live.tot.snow < 0.1) assert(!/snow/.test(live.head || ''), `${viewport} ${span}: zero snow hidden`);
   assert(live.bars.length > 0, `${viewport} ${span}: amount bars`);
+  if (live.tot.snow >= 0.1) {
+    assert(live.hasCum, `${viewport} ${span}: cumulative snow line`);
+    assert(live.cumLab && /"/.test(live.cumLab), `${viewport} ${span}: cumulative label ${live.cumLab}`);
+  }
+  if (live.weekSnow >= 2) {
+    assert(!live.bannerHidden, `${viewport} ${span}: snow banner visible`);
+    assert(/snow/i.test(live.banner), `${viewport} ${span}: banner text ${live.banner}`);
+    assert(live.viewH >= 140, `${viewport} ${span}: storm strip viewBox ${live.viewH}`);
+  } else {
+    assert(live.bannerHidden, `${viewport} ${span}: snow banner hidden`);
+  }
   if (viewport === 'mobile') {
-    assert(live.stripH >= 50 && live.stripH <= 90, `${viewport} ${span}: strip height ${live.stripH}`);
+    if (live.weekSnow >= 2) assert(live.stripH >= 110 && live.stripH <= 210, `${viewport} ${span}: storm strip height ${live.stripH}`);
+    else assert(live.stripH >= 50 && live.stripH <= 120, `${viewport} ${span}: strip height ${live.stripH}`);
   }
   if (live.split && (live.split.snow >= 0.05 || live.split.rain >= 0.01)) {
-    if (live.split.snow >= 0.05) assert(/❄️/.test(live.read), `${viewport} ${span}: readout snow ${live.read}`);
-    if (live.split.rain >= 0.01) assert(/rain/.test(live.read), `${viewport} ${span}: readout rain ${live.read}`);
+    if (live.split.snow >= 0.05) {
+      assert(/❄️/.test(live.read), `${viewport} ${span}: readout snow ${live.read}`);
+      assert(/so far/.test(live.read), `${viewport} ${span}: readout snow total ${live.read}`);
+    }
+    if (live.split.rain >= 0.01) {
+      assert(/rain/.test(live.read), `${viewport} ${span}: readout rain ${live.read}`);
+      assert(/so far/.test(live.read), `${viewport} ${span}: readout rain total ${live.read}`);
+    }
   }
 }
 
@@ -281,6 +317,8 @@ async function runViewport(cdp, origin, width, height, name) {
   const empty = await cdp.eval(EMPTY);
   assert(empty.none === 'No rain or snow forecast', `${name}: empty collapse ${empty.none}`);
   assert(!empty.svg && !empty.head, `${name}: empty strip still drawn`);
+  const bannerGone = await cdp.eval(`!document.getElementById('snowban') || document.getElementById('snowban').hidden`);
+  assert(bannerGone, `${name}: banner hidden when snow cleared`);
   return {live48, liveWeek};
 }
 

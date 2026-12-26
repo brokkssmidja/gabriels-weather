@@ -21,8 +21,16 @@ h2{font-size:1rem;font-weight:600;margin:20px 0 8px;text-align:left;opacity:.9}
 .hframe{position:relative;width:100%}.hfut{position:absolute;z-index:1;top:0;bottom:0;overflow-x:auto;overflow-y:hidden;scrollbar-width:none;-webkit-overflow-scrolling:touch;overscroll-behavior-x:contain}
 .hfut::-webkit-scrollbar{display:none;height:0}.hfg{position:absolute;z-index:2;left:0;top:0;width:100%;height:100%;pointer-events:none}
 .n12hint{font-size:.72rem;opacity:.65;text-align:right;margin:2px 2px 0}.lg{display:flex;flex-wrap:wrap;gap:10px;justify-content:center;font-size:.72rem;opacity:.85;margin-top:4px}.c .lg span{font-size:.72rem}.lg i{display:inline-block;margin-right:4px;vertical-align:middle;box-sizing:border-box}.lg .tp{width:14px;height:3px;background:#ffd166;border-radius:2px}.lg .ws{width:14px;height:3px;background:#6ee7b7;border-radius:2px}.lg .wg{width:14px;height:0;border-top:2px dotted #f78fb3}.lg .wg{width:16px;height:3px;border:0;background:linear-gradient(90deg,#f78fb3 0 25%,#ffd166 25% 50%,#ff9f43 50% 75%,#ff6b6b 75%)}.lg .bw,.lg .ba,.lg .bx{width:12px;height:10px;border-radius:2px}.lg .bw{background:rgba(255,214,102,.35)}.lg .ba{background:rgba(255,159,67,.45)}.lg .bx{background:rgba(255,90,90,.5)}.wb{display:inline-block;margin:0 auto 12px;padding:6px 12px;border-radius:14px;font-weight:600;font-size:.9rem}.wb.orange{background:#ff9f4333;color:#ffb366;border:1px solid #ff9f43}.wb.red{background:#ff5a5a33;color:#ff8a8a;border:1px solid #ff6b6b}.wb.yellow{background:#ffd16626;color:#ffd166;border:1px solid #ffd16699}.wb.small{font-size:.78rem;padding:4px 10px;font-weight:500}.nod{opacity:.7;font-size:.85rem;padding:20px 0}.werr{color:#ffb4b4;font-size:.8rem}.lg .ob{width:16px;height:3px;background:#5ff2ff;border-radius:2px;position:relative}.lg .fd{width:16px;height:0;border-top:2px dashed #d5dde6}.lg .fz{width:16px;height:10px;background:rgba(127,216,255,0.12);border-top:2px dashed #7fd8ff}.lg .rn{width:6px;height:12px;background:#2b7bd6}.lg .cd{width:16px;height:10px;background:rgba(160,140,200,0.25);border-top:2px dashed #8f78d0}.chart svg{width:100%;height:auto;display:block}
+.snowban{display:block;width:100%;box-sizing:border-box;margin:0 0 10px;padding:12px 14px 11px;border:1px solid #cfe8ff88;border-radius:14px;background:linear-gradient(180deg,#e8f4ff2e,#ffffff12);color:#fff;text-align:left;cursor:pointer;font-size:1rem}
+.snowban[hidden]{display:none !important}
+.snowban .n{display:block;font-size:2.15rem;font-weight:800;line-height:1.02;letter-spacing:-.03em}
+.snowban .w{display:block;margin-top:5px;font-size:1rem;font-weight:700}
+.snowban .h,.snowban .x{display:block;margin-top:3px;font-size:.82rem;font-weight:600;opacity:.9}
+.snowban:focus-visible{outline:2px solid #9fd3ff;outline-offset:2px}
 .amtstrip{margin-top:8px;text-align:left}
 .amthd{font-size:.75rem;font-weight:650;line-height:1.3;color:#cfe8ff;margin:0 2px 4px}
+.amthd.big{font-size:1.12rem;font-weight:800;color:#fff;letter-spacing:-.01em}
+.amtdays{display:block;margin:2px 0 0}
 .amtnone{font-size:.78rem;line-height:1.35;opacity:.78;margin:8px 2px 0}
 .amtlg{font-size:.72rem;line-height:1.3;opacity:.85;margin:4px 2px 0;text-align:center}
 .c .amtstrip span,.c .amtlg span{font-size:.72rem}
@@ -33,7 +41,7 @@ h2{font-size:1rem;font-weight:600;margin:20px 0 8px;text-align:left;opacity:.9}
 .lg .rb{width:8px;height:12px;background:#2b7bd6;border-radius:1px}
 .lg .sb{width:8px;height:12px;background:#e8f4ff;border-radius:1px}
 .gs .c i{display:block;font-style:normal;font-size:.8rem;opacity:.8;margin-top:2px}.gs .c i:empty{display:none}
-.n12hd{display:flex;align-items:flex-end;justify-content:space-between;gap:8px}.n12hd h2{margin-bottom:8px}.n12hd .tg{flex:none}
+.n12hd{display:flex;align-items:flex-end;justify-content:space-between;gap:8px}.n12hd h2{margin-bottom:8px}.n12hd .tg{flex:none}#roset button{padding:3px 7px}
 .scalenote{font-size:.72rem;line-height:1.35;opacity:.8;text-align:left;margin:0 2px 8px}
 .tg{display:flex;margin-bottom:6px;border:1px solid #ffffff44;border-radius:14px;overflow:hidden;touch-action:manipulation}.tg button{margin:0;padding:3px 10px;font-size:.75rem;border-radius:0;background:transparent;color:#fff}.tg button.on{background:#fff;color:#0b3d5c;font-weight:600}.tg button:focus-visible{outline:2px solid #9fd3ff;outline-offset:-2px}
 .n12s{overflow:hidden}
@@ -104,6 +112,7 @@ h2{font-size:1rem;font-weight:600;margin:20px 0 8px;text-align:left;opacity:.9}
 <h1>Gabriels · NYS Mesonet</h1>
 <div id="temp">--°</div><div id="tempc">--°C</div><div id="feels">&nbsp;</div><div id="wbadge" hidden></div>
 <div id="alerts" hidden></div>
+<button type="button" id="snowban" class="snowban" hidden></button>
 <div id="wsum" class="wsum" hidden></div>
 <div class="n12hd"><h2><span id="n12h">Next 12 hours</span> · NWS</h2><div id="n12t" class="tg"><button data-n="6">6h</button><button data-n="12" class="on">12h</button></div></div>
 <div class="c chart"><b>Hourly · forecast vs observed temp, rain, cloud cover &amp; wind</b><div id="n12"><div class="nod">Loading…</div></div></div>
@@ -113,7 +122,7 @@ h2{font-size:1rem;font-weight:600;margin:20px 0 8px;text-align:left;opacity:.9}
 <div class="n12hd"><h2>Wind</h2><div id="wspant" class="tg" role="group" aria-label="Chart time span"><button type="button" data-span="48h" aria-pressed="false">48 h</button><button type="button" data-span="week" class="on" aria-pressed="true">8 day</button></div></div>
 <div class="c chart"><b id="windsub">GABR measured and NWS forecast · mph</b><div id="wchart"><div class="nod">Loading…</div></div></div>
 <div id="werr" class="werr"></div>
-<div class="n12hd"><h2>Wind rose</h2><div id="roset" class="tg" role="group" aria-label="Wind rose period"><button type="button" data-rose="7" aria-pressed="false">7 day</button><button type="button" data-rose="30" class="on" aria-pressed="true">30 day</button></div></div>
+<div class="n12hd"><h2>Wind rose</h2><div id="roset" class="tg" role="group" aria-label="Wind rose period"><button type="button" data-rose="12" aria-pressed="false">12 h</button><button type="button" data-rose="24" aria-pressed="false">24 h</button><button type="button" data-rose="7" aria-pressed="false">7 day</button><button type="button" data-rose="30" class="on" aria-pressed="true">30 day</button></div></div>
 <div class="c chart"><b id="rosesub">Bars point where the wind comes from · mph</b><div id="rose"><div class="nod">Loading…</div></div></div>
 </div>
 <div id="days" class="days"></div>
@@ -137,4 +146,4 @@ h2{font-size:1rem;font-weight:600;margin:20px 0 8px;text-align:left;opacity:.9}
 <button id="refresh">↻ Refresh</button>
 <div id="time"></div><div id="err"></div>
 <p><a href="https://www.nysmesonet.org/weather/local#network=nysm&stid=gabr" target="_blank" rel="noopener">Full Mesonet page →</a></p>
-</main><script src="app.js?v=17"></script><script src="wind.js?v=17"></script><script src="scrub.js?v=17"></script><script src="rose.js?v=17"></script><script src="next12.js?v=17"></script><script src="summary.js?v=17"></script><script src="forecast.js?v=17"></script><script src="alerts.js?v=17"></script></body></html>
+</main><script src="app.js?v=18"></script><script src="wind.js?v=18"></script><script src="scrub.js?v=18"></script><script src="rose.js?v=18"></script><script src="next12.js?v=18"></script><script src="summary.js?v=18"></script><script src="forecast.js?v=18"></script><script src="alerts.js?v=18"></script></body></html>
