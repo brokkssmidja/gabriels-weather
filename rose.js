@@ -1,14 +1,14 @@
 // Wind rose from the same Mesonet timeseries the wind chart uses. Binned in the browser; nothing is republished.
 (function(){
 const $=id=>document.getElementById(id);
-const KEY='gbw-rose1',SPANKEY='gbw-rose-span',TTL=60*60*1000,STN='gabr';
+const KEY='gbw-rose2',SPANKEY='gbw-rose-span',TTL=60*60*1000,STN='gabr',SPANS=['12','24','7','30'],MIN_SHORT=6;
 const MPH=m=>m*2.23694;
 const NAMES=['N','NNE','NE','ENE','E','ESE','SE','SSE','S','SSW','SW','WSW','W','WNW','NW','NNW'];
 const BANDS=[{n:'<5',c:'#9ec9e8'},{n:'5–10',c:'#6ee7b7'},{n:'10–20',c:'#ffd166'},{n:'20–30',c:'#ff9f43'},{n:'30+',c:'#ff6b6b'}];
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const ok=v=>v!=null&&isFinite(+v);
 let cache=null,span='30',inflight=null;
-try{const s=localStorage.getItem(SPANKEY);if(s==='7'||s==='30')span=s;}catch(e){}
+try{const s=localStorage.getItem(SPANKEY);if(SPANS.indexOf(s)>=0)span=s;}catch(e){}
 function sector(deg){const d=((+deg%360)+360)%360;return Math.floor(((d+11.25)%360)/22.5)%16;}
 function bandOf(mph){if(mph<5)return 0;if(mph<10)return 1;if(mph<20)return 2;if(mph<30)return 3;return 4;}
 function emptyBin(){return {n:0,calm:0,sectors:Array.from({length:16},()=>[0,0,0,0,0])};}
@@ -18,7 +18,18 @@ function addPt(bin,mph,dir){
  if(!ok(dir))return;
  bin.n++;bin.sectors[sector(dir)][bandOf(mph)]++;
 }
-function valid(c){return !!(c&&c.at&&c.d7&&c.d30&&Array.isArray(c.d30.sectors)&&c.d30.sectors.length===16&&Array.isArray(c.d7.sectors)&&c.d7.sectors.length===16);}
+function validBin(b){return !!(b&&Array.isArray(b.sectors)&&b.sectors.length===16);}
+function valid(c){return !!(c&&c.at&&validBin(c.d7)&&validBin(c.d30)&&validBin(c.d12)&&validBin(c.d24));}
+function roseBinWindow(obs,hours,now){
+ const bin=emptyBin(),cut=(now??Date.now())-hours*36e5;
+ (obs||[]).forEach(o=>{
+  if(!o||o.t<cut)return;
+  addPt(bin,o.mph,o.dir);
+ });
+ return bin;
+}
+window.wxRoseBinWindow=roseBinWindow;
+window.wxRoseMinShort=MIN_SHORT;
 function stamp(t){return Date.UTC(+t.slice(0,4),+t.slice(4,6)-1,+t.slice(6,8),+t.slice(9,11),+t.slice(11,13));}
 function polar(cx,cy,r,deg){const a=(deg-90)*Math.PI/180;return [cx+r*Math.cos(a),cy+r*Math.sin(a)];}
 function wedge(cx,cy,r0,r1,a0,a1){
@@ -27,10 +38,12 @@ function wedge(cx,cy,r0,r1,a0,a1){
  return `M${f(x0)},${f(y0)} A${f(r1)},${f(r1)} 0 ${large} 1 ${f(x1)},${f(y1)} L${f(x2)},${f(y2)} A${f(r0)},${f(r0)} 0 ${large} 0 ${f(x3)},${f(y3)} Z`;
 }
 function nice(p){const steps=[5,10,15,20,25,30,40,50,60,80,100];for(const s of steps)if(p<=s*0.9)return s;return Math.ceil(p/10)*10;}
+function spanLabel(span){return span==='12'?'12 hours':span==='24'?'24 hours':span+' days';}
 function draw(bin,days){
  const el=$('rose');if(!el)return;
  const sub=$('rosesub');if(sub)sub.textContent='Bars point where the wind comes from · mph';
- if(!bin||!bin.n){el.innerHTML='<div class="nod">No wind data for this period</div>';return;}
+ const short=days==='12'||days==='24';
+ if(!bin||!bin.n||(short&&bin.n<MIN_SHORT)){el.innerHTML='<div class="nod">'+(short?'Not enough data':'No wind data for this period')+'</div>';return;}
  const n=bin.n,calm=bin.calm,sectors=bin.sectors;
  const totals=sectors.map(c=>c.reduce((a,b)=>a+b,0));
  let bestI=0,best=0;totals.forEach((t,i)=>{if(t>best){best=t;bestI=i;}});
@@ -62,7 +75,7 @@ function draw(bin,days){
   s+=`<text x="${x.toFixed(1)}" y="${(y+fs*0.35).toFixed(1)}" fill="${card?'#fff':'#ffffffcc'}" font-size="${fs}" font-weight="${card?700:600}" text-anchor="middle">${name}</text>`;
  });
  const peak=calm>best?`Mostly calm · ${calmPct}%`:`Most from ${NAMES[bestI]} · ${peakPct}%`;
- const aria=`Wind rose, last ${days} days at GABR, ${n} observations. ${peak}. Bars point where the wind comes from. Speed bands are mph. Calm, under 1 mph, is the center.`;
+ const aria=`Wind rose, last ${spanLabel(days)} at GABR, ${n} observations. ${peak}. Bars point where the wind comes from. Speed bands are mph. Calm, under 1 mph, is the center.`;
  const lg=`<div class="lg"><span>${esc(peak)}</span><span><i class="rcalm"></i>${esc('Calm <1')}</span>${BANDS.map((b,i)=>`<span><i class="rc rc${i}"></i>${esc(b.n)}</span>`).join('')}</div>`;
  el.innerHTML=`<svg class="axis" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(aria)}">${s}</svg>${lg}`;
 }
@@ -76,13 +89,13 @@ async function fetchBins(){
  if(!r.ok)throw new Error('HTTP '+r.status);
  const j=(await r.json()).response,tm=j.coords.time.data,dv=j.data_vars;
  const get=(k,i)=>{const v=dv[k]&&dv[k].data&&dv[k].data[0]?dv[k].data[0][i]:null;if(v==null)return null;const sc=dv[k].attrs&&dv[k].attrs.scale_factor!=null?dv[k].attrs.scale_factor:1;return v*sc;};
- const cut7=Date.now()-7*864e5,d7=emptyBin(),d30=emptyBin();
+ const now=Date.now(),cut7=now-7*864e5,cut24=now-24*36e5,cut12=now-12*36e5,d7=emptyBin(),d30=emptyBin(),d24=emptyBin(),d12=emptyBin();
  for(let i=0;i<tm.length;i++){
   const sp=get('wspd_sonic',i);if(sp==null)continue;
   const mph=MPH(sp),dir=get('wdir_sonic',i),t=stamp(tm[i]);
-  addPt(d30,mph,dir);if(t>=cut7)addPt(d7,mph,dir);
+  addPt(d30,mph,dir);if(t>=cut7)addPt(d7,mph,dir);if(t>=cut24)addPt(d24,mph,dir);if(t>=cut12)addPt(d12,mph,dir);
  }
- return {at:Date.now(),d7,d30};
+ return {at:now,d7,d30,d24,d12};
 }
 function load(){
  if(cache)paint();
@@ -99,7 +112,7 @@ window.loadWindRose=load;
 try{cache=JSON.parse(localStorage.getItem(KEY));}catch(e){cache=null;}
 if(!valid(cache))cache=null;
 if(cache)paint();else syncBtns();
-document.addEventListener('click',e=>{const b=e.target.closest&&e.target.closest('#roset button');if(!b)return;span=b.dataset.rose==='7'?'7':'30';try{localStorage.setItem(SPANKEY,span);}catch(err){}if(cache)paint();else syncBtns();});
+document.addEventListener('click',e=>{const b=e.target.closest&&e.target.closest('#roset button');if(!b)return;span=SPANS.indexOf(b.dataset.rose)>=0?b.dataset.rose:'30';try{localStorage.setItem(SPANKEY,span);}catch(err){}if(cache)paint();else syncBtns();});
 // After the first paint, so the 30-day request does not compete with current conditions or the forecast.
 setTimeout(load,2500);
 setInterval(()=>{if(!document.hidden)load();},TTL);

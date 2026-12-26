@@ -97,6 +97,151 @@ window.wxSplitPrecip=splitRainSnow;
 window.wxPrecipBlocks=precipBlocks;
 window.wxPrecipSplitTotals=precipSplitTotals;
 window.wxPrecipTotalsText=totalsText;
+const SNOW_TZ='America/New_York',SNOW_H=36e5,SNOW_DAY=864e5;
+const etHour=t=>+new Date(t).toLocaleString('en-US',{timeZone:SNOW_TZ,hour:'numeric',hour12:false})%24;
+const etWd=(t,len)=>new Date(t).toLocaleString('en-US',{timeZone:SNOW_TZ,weekday:len||'short'});
+const etDateKey=t=>new Date(t).toLocaleString('en-CA',{timeZone:SNOW_TZ,year:'numeric',month:'2-digit',day:'2-digit'});
+function etDayStart(t){
+ let x=Math.floor(t/SNOW_H)*SNOW_H;
+ const key=etDateKey(t);
+ while(etDateKey(x-SNOW_H)===key)x-=SNOW_H;
+ while(etHour(x)!==0)x-=SNOW_H;
+ return x;
+}
+function snowClk(t){
+ const h=etHour(t);
+ if(h===0)return 'midnight';
+ if(h===12)return 'noon';
+ return (h%12)+(h<12?'a':'p');
+}
+function snowPeriodLabel(t,edge){
+ const tt=edge==='end'?t-1:t,h=etHour(tt),wd=etWd(tt);
+ if(h>=18)return wd+' night';
+ if(h<6)return etWd(tt-12*SNOW_H)+' night';
+ if(h<12)return wd+' morning';
+ return wd;
+}
+function snowWindowLabel(t0,t1){
+ const a=snowPeriodLabel(t0,'start'),b=snowPeriodLabel(t1,'end');
+ return a===b?a:a+' – '+b;
+}
+function fmtSnowBig(n){
+ const r=Math.round((+n||0)*10)/10;
+ return (Math.abs(r-Math.round(r))<0.05?String(Math.round(r)):r.toFixed(1))+'"';
+}
+function snowHourly(fc,start,end){
+ const out=[];
+ for(let t=Math.floor(start/SNOW_H)*SNOW_H;t<end;t+=SNOW_H){
+  const a=Math.max(t,start),b=Math.min(t+SNOW_H,end);
+  if(b>a)out.push({t:a,t1:b,snow:precipSplitTotals(fc,a,b).snow,rain:precipSplitTotals(fc,a,b).rain});
+ }
+ return out;
+}
+function snowStorms(fc,now,end){
+ const hrs=snowHourly(fc,now,end),storms=[];
+ let cur=null,gapSnow=0,gapMs=0;
+ const close=()=>{if(cur&&cur.snow>=0.1)storms.push(cur);cur=null;gapSnow=0;gapMs=0;};
+ hrs.forEach(h=>{
+  if(h.snow>=0.01){
+   if(cur&&gapMs>=12*SNOW_H&&gapSnow<0.1)close();
+   if(!cur)cur={t0:h.t,t1:h.t1,snow:0};
+   cur.snow+=h.snow+gapSnow;cur.t1=h.t1;gapSnow=0;gapMs=0;
+  }else if(cur){
+   gapSnow+=h.snow;gapMs+=h.t1-h.t;
+   if(gapMs>=12*SNOW_H&&gapSnow<0.1)close();
+  }
+ });
+ close();
+ return storms;
+}
+function pickSnowStorms(storms){
+ if(!storms||!storms.length)return {primary:null,extra:[]};
+ const ranked=storms.slice().sort((a,b)=>b.snow-a.snow||a.t0-b.t0);
+ const primary=ranked[0];
+ return {primary,extra:storms.filter(s=>s!==primary&&s.snow>=0.5)};
+}
+function heaviestSnow(fc,t0,t1){
+ let best=null;
+ for(let t=t0;t<t1;t+=SNOW_H){
+  const b=Math.min(t+12*SNOW_H,t1);if(!(b>t))continue;
+  const snow=precipSplitTotals(fc,t,b).snow;
+  if(!best||snow>best.snow)best={t0:t,t1:b,snow};
+ }
+ if(!best||best.snow<1.5)return null;
+ const hrs=Math.max(1,(best.t1-best.t0)/SNOW_H),rate=best.snow/hrs;
+ const rateTxt=rate>=0.95&&rate<1.05?'1':rate.toFixed(1);
+ return {text:`heaviest ${etWd(best.t0)} ${snowClk(best.t0)}–${snowClk(best.t1)}, ~${rateTxt}"/hr`,snow:best.snow,rate};
+}
+function snowBannerModel(fc,now){
+ now=now??Date.now();
+ const end=now+8*SNOW_DAY;
+ const tot=precipSplitTotals(fc,now,end);
+ if(tot.snow<2)return null;
+ const storms=snowStorms(fc,now,end);
+ const picked=pickSnowStorms(storms);
+ const primary=picked.primary||{t0:now,t1:end,snow:tot.snow};
+ const heavy=heaviestSnow(fc,primary.t0,primary.t1);
+ const extra=picked.extra[0]||null;
+ return {
+  snow:primary.snow,total:tot.snow,window:snowWindowLabel(primary.t0,primary.t1),
+  heavy:heavy?heavy.text:'',
+  extra:extra?('+ '+fmtSnowBig(extra.snow)+' '+etWd(extra.t0)):'',
+  storms,primary
+ };
+}
+function snowCumulative(fc,now,end){
+ const pts=[{t:now,snow:0,rain:0}];
+ let snow=0,rain=0,last=now;
+ precipBlocks(fc,now,end).forEach(b=>{
+  const a=Math.max(b.t0,now),e=Math.min(b.t1,end);
+  if(!(e>a)||!(b.t1>b.t0))return;
+  if(a>last)pts.push({t:a,snow,rain});
+  const f=(e-a)/(b.t1-b.t0);
+  snow+=b.snow*f;rain+=b.rain*f;
+  pts.push({t:e,snow,rain});
+  last=e;
+ });
+ if(last<end)pts.push({t:end,snow,rain});
+ return pts;
+}
+function snowDayTotals(fc,rg){
+ const out=[],now=rg.now,t1=rg.t1;
+ if(rg.mode==='48h'){
+  [[now,Math.min(now+12*SNOW_H,t1)],[now+12*SNOW_H,Math.min(now+24*SNOW_H,t1)]].forEach(([a,b])=>{
+   if(!(b>a))return;
+   const snow=precipSplitTotals(fc,a,b).snow;
+   if(snow<0.5)return;
+   out.push({t0:a,t1:b,snow,label:etWd(a)+' '+fmtSnowBig(snow)});
+  });
+  return out;
+ }
+ let day=etDayStart(now);
+ while(day<t1){
+  const next=etDayStart(day+26*SNOW_H);
+  const a=Math.max(day,now),b=Math.min(next,t1);
+  if(b>a){
+   const snow=precipSplitTotals(fc,a,b).snow;
+   if(snow>=0.5)out.push({t0:a,t1:b,snow,label:etWd(day)+' '+fmtSnowBig(snow)});
+  }
+  if(!(next>day))break;
+  day=next;
+ }
+ return out;
+}
+function snowStripHead(label,tot){
+ const bits=[];
+ if(tot.snow>=0.1)bits.push(fmtSnow(tot.snow));
+ if(tot.rain>=0.01)bits.push(fmtRain(tot.rain)+' rain');
+ if(!bits.length)return '';
+ if(tot.snow>=0.1)return 'Snow '+label.toLowerCase()+': '+bits.join(' · ');
+ return label+': '+bits.join(' · ');
+}
+window.wxSnowStorms=snowStorms;
+window.wxSnowBanner=snowBannerModel;
+window.wxSnowCumulative=snowCumulative;
+window.wxSnowDayTotals=snowDayTotals;
+window.wxSnowStripHead=snowStripHead;
+window.wxPickSnowStorms=pickSnowStorms;
 function amtBit(p){
  const rain=+(p.qpfIn||0),snow=+(p.snowIn||0),ice=+(p.iceIn||0);
  const txt=((p.shortForecast||'')+' '+(p.detailedForecast||'')).toLowerCase();
@@ -328,8 +473,10 @@ function paintTempInspect(hour){
   if(sky!=null&&isFinite(+sky))bits.push(`<span>cloud ${Math.round(+sky)}%</span>`);
   if(amt){
    const sp=splitRainSnow(amt.rain,amt.snow);
-   if(sp.snow>=0.05)bits.push(`<span>❄️ ${fmtSnow(sp.snow)}</span>`);
-   if(sp.rain>=0.01)bits.push(`<span>${fmtRain(sp.rain)} rain</span>`);
+   const now=window.LPAxis?LPAxis.range().now:Date.now();
+   const soFar=precipSplitTotals(lastFc,now,end);
+   if(sp.snow>=0.05)bits.push(`<span>❄️ ${fmtSnow(sp.snow)} this hour · ${fmtSnow(soFar.snow)} so far</span>`);
+   if(sp.rain>=0.01)bits.push(`<span>${fmtRain(sp.rain)} rain this hour · ${fmtRain(soFar.rain)} so far</span>`);
    if(amt.ice>=0.01)bits.push(`<span>🧊 ${amt.ice.toFixed(2)}"</span>`);
   }
   extra=bits.join('');
@@ -342,18 +489,33 @@ function amtStrip(fc){
  const rg=A.range(),win=totalsWindow(rg);
  const vis=precipBlocks(fc,rg.t0,rg.t1).filter(b=>b.t1>rg.now&&(b.rain>=0.005||b.snow>=0.05));
  const tot=precipSplitTotals(fc,win.start,win.end);
- const head=totalsText(win.label,tot);
- if(!vis.length&&tot.rain<0.01&&tot.snow<0.1)return '<div class="amtstrip"><p class="amtnone">No rain or snow forecast</p></div>';
- const {W,L,R}=A,H=78,T=14,B=8,yb=H-B,ph=yb-T;
- const x=t=>A.x(t,rg),xn=x(rg.now);
- const rainMax=niceRainMax(Math.max(0,...vis.map(b=>b.rain)));
- const snowMax=niceSnowMax(Math.max(0,...vis.map(b=>b.snow)));
+ const weekSnow=precipSplitTotals(fc,rg.now,rg.now+8*SNOW_DAY).snow;
+ const storm=weekSnow>=2||tot.snow>=2;
+ const head=snowStripHead(win.label,tot);
+ if(!vis.length&&tot.rain<0.01&&tot.snow<0.1)return '<div class="amtstrip" id="snowchart"><p class="amtnone">No rain or snow forecast</p></div>';
+ const days=snowDayTotals(fc,rg);
+ const {W,L,R}=A,x=t=>A.x(t,rg),xn=x(rg.now);
+ const dayLabs=[];
+ days.forEach(d=>{
+  const mid=x((d.t0+d.t1)/2);
+  if(mid<L+8||mid>W-R-8)return;
+  const w=d.label.length*5.5;let row=0;
+  while(dayLabs.some(p=>p.row===row&&Math.abs(p.mid-mid)<(p.w+w)/2+4))row++;
+  dayLabs.push({mid,w,row,label:d.label});
+ });
+ const dayRows=dayLabs.length?Math.max(...dayLabs.map(p=>p.row))+1:0;
+ const T=storm?18:14,B=dayRows?10+dayRows*12:8;
+ const H=(storm?156:78)+(dayRows>1?(dayRows-1)*12:0)+(!storm&&dayRows?14:0),yb=H-B,ph=yb-T;
+ const cum=snowCumulative(fc,rg.now,rg.t1);
+ const cumSnow=cum.length?cum[cum.length-1].snow:0,cumRain=cum.length?cum[cum.length-1].rain:0;
+ const rainMax=niceRainMax(Math.max(cumRain,0,...vis.map(b=>b.rain)));
+ const snowMax=niceSnowMax(Math.max(cumSnow,0,...vis.map(b=>b.snow)));
  const yR=v=>yb-Math.max(0,v)/rainMax*ph,yS=v=>yb-Math.max(0,v)/snowMax*ph;
  let s=`<rect class="plotbox" x="${L}" y="${T}" width="${W-L-R}" height="${ph}" fill="none"/>`;
  s+=`<rect class="pastshade" x="${L}" y="${T}" width="${Math.max(0,xn-L).toFixed(1)}" height="${ph}" fill="rgba(255,255,255,0.10)"/>`;
  s+=`<text x="${L-4}" y="${T+3}" fill="#7eb6ea" font-size="8" text-anchor="end">${rainMax}"</text>`;
  s+=`<text x="${L-4}" y="${yb+3}" fill="#7eb6ea" font-size="8" text-anchor="end">0</text>`;
- s+=`<text x="${W-R+3}" y="${T+3}" fill="#e8f4ff" font-size="8">${snowMax}"</text>`;
+ s+=`<text x="${W-R+3}" y="${T+3}" fill="#e8f4ff" font-size="${storm?10:8}" font-weight="${storm?700:400}">${snowMax}"</text>`;
  s+=`<text x="${W-R+3}" y="${yb+3}" fill="#e8f4ff" font-size="8">0</text>`;
  vis.forEach(b=>{
   const x0=x(Math.max(b.t0,rg.t0)),x1=x(Math.min(b.t1,rg.t1)),w=x1-x0;
@@ -367,13 +529,48 @@ function amtStrip(fc){
   }else if(b.snow>=0.05)draw(x0+gap/2,inner,yS(b.snow),'#e8f4ff');
   else if(b.rain>=0.005)draw(x0+gap/2,inner,yR(b.rain),'#2b7bd6');
  });
+ const drawCum=(key,yFn,stroke,fill)=>{
+  if(cum.length<2)return;
+  const last=cum[cum.length-1];
+  if((key==='snow'?last.snow:last.rain)<(key==='snow'?0.1:0.01))return;
+  const line=cum.map(p=>`${x(p.t).toFixed(1)},${yFn(p[key]).toFixed(1)}`);
+  const x0=x(cum[0].t),x1=x(last.t);
+  s+=`<polygon points="${x0.toFixed(1)},${yb} ${line.join(' ')} ${x1.toFixed(1)},${yb}" fill="${fill}"/>`;
+  s+=`<polyline class="${key==='snow'?'snowcum':'raincum'}" points="${line.join(' ')}" fill="none" stroke="${stroke}" stroke-width="${key==='snow'?(storm?2.6:2):1.8}" stroke-linejoin="round" stroke-linecap="round"/>`;
+  if(key==='snow'&&last.snow>=0.1){
+   const lab=fmtSnowBig(last.snow),fs=storm?16:12,xx=Math.min(W-R-2,x1+2),yy=Math.max(T+fs,yFn(last.snow)-4);
+   const anc=xx>W-R-28?'end':'start';
+   s+=`<text class="snowcumlab" x="${(anc==='end'?W-R-1:Math.min(xx,W-R-lab.length*fs*0.55)).toFixed(1)}" y="${yy.toFixed(1)}" fill="#fff" font-size="${fs}" font-weight="800" text-anchor="${anc}">${lab}</text>`;
+  }
+ };
+ drawCum('rain',yR,'#7eb6ea','rgba(43,123,214,0.18)');
+ drawCum('snow',yS,'#ffffff','rgba(232,244,255,0.22)');
  s+=`<line x1="${L}" x2="${W-R}" y1="${yb}" y2="${yb}" stroke="#ffffff3a" stroke-width="1"/>`;
  s+=`<line class="nowline" x1="${xn.toFixed(1)}" x2="${xn.toFixed(1)}" y1="2" y2="${yb}" stroke="#f4f8ff" stroke-width="1.25" stroke-dasharray="3 2.5"/>`;
- const aria='Forecast rain and snow amounts on the same clock as the temperature chart. Blue bars are rain in inches of water; white bars are snow in inches of snow depth. The dashed line is now.';
+ dayLabs.forEach(d=>{
+  s+=`<text class="amtday" x="${d.mid.toFixed(1)}" y="${(H-6-d.row*12).toFixed(1)}" fill="#fff" font-size="${storm?10:8.5}" font-weight="700" text-anchor="middle">${d.label}</text>`;
+ });
+ const aria='Forecast rain and snow amounts on the same clock as the temperature chart. Blue bars are rain in inches of water; white bars are snow in inches of snow depth. The white line is the running snow total. The dashed line is now.';
  const cross=window.LPScrub?LPScrub.cross(H):`<g class="wcross" visibility="hidden" pointer-events="none" aria-hidden="true"><line x1="0" x2="0" y1="0" y2="${H}" stroke="#041825" stroke-width="5.5" vector-effect="non-scaling-stroke"/><line x1="0" x2="0" y1="0" y2="${H}" stroke="#fff" stroke-width="2.4" vector-effect="non-scaling-stroke"/></g>`;
- const hd=head?`<div class="amthd">${head}</div>`:'';
- return `<div class="amtstrip">${hd}<div class="wplot"><svg class="axis amtaxis" viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMinYMin meet" role="img" aria-label="${aria}">${s}${cross}</svg></div><p class="amtlg">Rain, inches of water · Snow, inches of snow</p><details class="amthow"><summary>How this works</summary><p>Snow depth comes from NWS's snow-to-liquid ratio (~10:1 typical).</p></details></div>`;
+ const hd=head?`<div class="amthd${tot.snow>=0.1?' big':''}">${head}</div>`:'';
+ const lg='Rain, inches of water · Snow, inches of snow';
+ return `<div class="amtstrip" id="snowchart">${hd}<div class="wplot"><svg class="axis amtaxis" viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMinYMin meet" role="img" aria-label="${aria}">${s}${cross}</svg></div><p class="amtlg">${lg}</p><details class="amthow"><summary>How this works</summary><p>Snow depth comes from NWS's snow-to-liquid ratio (~10:1 typical).</p></details></div>`;
 }
+function renderSnowBanner(fc){
+ const el=$('snowban');if(!el)return;
+ let model=null;
+ try{model=snowBannerModel(fc||lastFc);}catch(e){model=null;}
+ if(!model){el.hidden=true;el.innerHTML='';return;}
+ el.hidden=false;
+ el.innerHTML=`<span class="n">❄️ ${fmtSnowBig(model.snow)} snow</span><span class="w">${esc(model.window)}</span>${model.heavy?`<span class="h">${esc(model.heavy)}</span>`:''}${model.extra?`<span class="x">${esc(model.extra)}</span>`:''}`;
+}
+window.renderSnowBanner=renderSnowBanner;
+document.addEventListener('click',e=>{
+ const b=e.target.closest&&e.target.closest('#snowban');
+ if(!b)return;
+ const dest=document.getElementById('snowchart')||document.getElementById('chart');
+ dest&&dest.scrollIntoView({behavior:'smooth',block:'center'});
+});
 function drawChart(fc){
  const el=$('chart');if(!el||!fc)return;
  const svg=chart(fc.hourly);
@@ -382,8 +579,9 @@ function drawChart(fc){
  el.innerHTML=`<div class="wplot">${svg}</div><div class="wread" hidden aria-live="polite"></div>`+legend(fc)+accTemp()+'<p class="whint">Drag sideways or hover for an hour.</p>'+amtStrip(fc);
  window.LPScrub&&LPScrub.restore();
 }
-window.redrawForecastChart=function(){if(lastFc)drawChart(lastFc);};
+window.redrawForecastChart=function(){if(lastFc){drawChart(lastFc);renderSnowBanner(lastFc);}};
 function render(fc,stale){lastFc=hydrateAmt(fc);window.GBFc=lastFc;remember(lastFc);try{window.renderSummary&&renderSummary(lastFc);}catch(e){}
+ try{renderSnowBanner(lastFc);}catch(e){}
  window.renderNext12&&renderNext12(lastFc.hourly,lastFc.gridT);
  if(window.LPAxis){if(fc.hourly&&fc.hourly.length)LPAxis.setForecastEnd(Date.parse(fc.hourly[fc.hourly.length-1].startTime));LPAxis.syncNow();}
  window.renderWindFc&&renderWindFc(fc.hourly);
