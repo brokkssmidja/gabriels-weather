@@ -97,6 +97,20 @@ window.wxSplitPrecip=splitRainSnow;
 window.wxPrecipBlocks=precipBlocks;
 window.wxPrecipSplitTotals=precipSplitTotals;
 window.wxPrecipTotalsText=totalsText;
+// Probability label for one hour: mix, snow, or rain.
+function precipKind(p){
+ p=p||{};
+ const snow=Math.max(0,+p.snow||0),rain=Math.max(0,+p.rain||0);
+ const temp=p.temp==null||p.temp===''||!isFinite(+p.temp)?null:+p.temp;
+ const s=String(p.shortForecast||'').toLowerCase();
+ const mixTxt=/sleet|freezing rain|wintry mix|rain and snow|snow and rain/.test(s);
+ const snowTxt=/snow|flurr|blizzard/.test(s);
+ const liquidOnly=/rain|shower|drizzle|thunder/.test(s)&&!snowTxt&&!mixTxt&&!/ice/.test(s);
+ if((snow>0&&rain>0)||mixTxt)return 'mix';
+ if(snow>0||snowTxt||(temp!=null&&temp<=32&&!liquidOnly))return 'snow';
+ return 'rain';
+}
+window.wxPrecipKind=precipKind;
 const SNOW_TZ='America/New_York',SNOW_H=36e5,SNOW_DAY=864e5;
 const etHour=t=>+new Date(t).toLocaleString('en-US',{timeZone:SNOW_TZ,hour:'numeric',hour12:false})%24;
 const etWd=(t,len)=>new Date(t).toLocaleString('en-US',{timeZone:SNOW_TZ,weekday:len||'short'});
@@ -419,11 +433,11 @@ function chart(hr){
   s+=pill(lx,ly,lab,'#5ff2ff',fs,anc);
  }
  s+=A.front(rg);
- const aria='Temperature, rain and cloud on a shared clock from 24 hours ago through the NWS forecast. Cyan is measured at Gabriels, gold is the forecast for both past and upcoming hours, and the dashed line is now.';
+ const aria='Temperature, precip and cloud on a shared clock from 24 hours ago through the NWS forecast. Cyan is measured at Gabriels, gold is the forecast for both past and upcoming hours, and the dashed line is now.';
  const cross=window.LPScrub?LPScrub.cross(H):`<g class="wcross" visibility="hidden" pointer-events="none" aria-hidden="true"><line x1="0" x2="0" y1="0" y2="${H}" stroke="#041825" stroke-width="5.5" vector-effect="non-scaling-stroke"/><line x1="0" x2="0" y1="0" y2="${H}" stroke="#fff" stroke-width="2.4" vector-effect="non-scaling-stroke"/></g>`;
  return `<svg class="axis" viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMinYMin meet" role="img" aria-label="${aria}"><defs><linearGradient id="tgf" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffd16655"/><stop offset="1" stop-color="#ffd16600"/></linearGradient><linearGradient id="tgm" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#5ff2ff40"/><stop offset="1" stop-color="#5ff2ff00"/></linearGradient></defs>${s}${cross}</svg>`;}
 function legend(fc){const obs=(window.LPTempObs||[]).length;
- return `<div class="lg">${obs?'<span><i class="ob"></i>Measured °F</span>':''}<span><i class="tp"></i>Forecast °F</span><span><i class="fz"></i>Freezing</span><span><i class="rn"></i>Rain %</span>${fc.hasSky?'<span><i class="cd"></i>Cloud %</span>':''}</div>`;}
+ return `<div class="lg">${obs?'<span><i class="ob"></i>Measured °F</span>':''}<span><i class="tp"></i>Forecast °F</span><span><i class="fz"></i>Freezing</span><span><i class="rn"></i>Precip %</span>${fc.hasSky?'<span><i class="cd"></i>Cloud %</span>':''}</div>`;}
 function accTemp(){
  const A=window.LPAxis;if(!A||!window.GBMiss)return '';
  const n=GBMiss(h=>h.temp,window.LPTempObs||[],A.range(),samples=>{
@@ -468,11 +482,12 @@ function paintTempInspect(hour){
   const sky=h&&h.sky;
   const end=window.LPHour?LPHour.nextHourStart(hour.t):hour.t+36e5;
   const amt=window.wxPrecip?wxPrecip(lastFc,hour.t,end):null;
+  const sp=amt?splitRainSnow(amt.rain,amt.snow):{rain:0,snow:0};
+  const precip=precipKind({snow:sp.snow,rain:sp.rain,temp:h&&h.temperature!=null?h.temperature:temp,shortForecast:h&&h.shortForecast});
   const bits=[];
-  if(pop!=null&&isFinite(+pop))bits.push(`<span>rain ${Math.round(+pop)}%</span>`);
+  if(pop!=null&&isFinite(+pop))bits.push(`<span>${precip} ${Math.round(+pop)}%</span>`);
   if(sky!=null&&isFinite(+sky))bits.push(`<span>cloud ${Math.round(+sky)}%</span>`);
   if(amt){
-   const sp=splitRainSnow(amt.rain,amt.snow);
    const now=window.LPAxis?LPAxis.range().now:Date.now();
    const soFar=precipSplitTotals(lastFc,now,end);
    if(sp.snow>=0.05)bits.push(`<span>❄️ ${fmtSnow(sp.snow)} this hour · ${fmtSnow(soFar.snow)} so far</span>`);
