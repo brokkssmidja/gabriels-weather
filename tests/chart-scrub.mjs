@@ -206,7 +206,7 @@ function checkProbe(probe, span, viewport) {
   assert(!probe.shown.windRead.hidden && probe.shown.windRead.text, `${viewport} ${span}: wind readout`);
   assert(/forecast/i.test(probe.shown.tempRead.text), `${viewport} ${span}: temp readout kind`);
   assert(/°/.test(probe.shown.tempRead.text), `${viewport} ${span}: temp readout degrees`);
-  assert(/rain /i.test(probe.shown.tempRead.text), `${viewport} ${span}: temp readout rain %`);
+  assert(/(rain|snow|mix) \d+%/i.test(probe.shown.tempRead.text), `${viewport} ${span}: temp readout precip % ${probe.shown.tempRead.text}`);
   assert(probe.shown.hint, `${viewport} ${span}: temp hint`);
   assert(probe.shown.tempPlot, `${viewport} ${span}: temp plot wrapper`);
   assert(/pan-y/.test(probe.shown.touch), `${viewport} ${span}: touch-action ${probe.shown.touch}`);
