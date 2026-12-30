@@ -131,6 +131,16 @@ async function waitForCharts(cdp) {
   throw new Error('charts did not render');
 }
 
+async function waitForSnow(cdp) {
+  const start = Date.now();
+  while (Date.now() - start < 20000) {
+    const ready = await cdp.eval(`window.GBSnowNowIn!=null && isFinite(window.GBSnowNowIn) && document.querySelector('#chart .snowdepth, #chart .amtnone, #chart .amtaxis')`);
+    if (ready) return true;
+    await new Promise(r => setTimeout(r, 250));
+  }
+  return false;
+}
+
 const UNIT = `(() => {
   const split = window.wxSplitPrecip;
   const rainOnly = split(0.40, 0);
@@ -157,9 +167,12 @@ const UNIT = `(() => {
   const textSnow = wxPrecipTotalsText('Next 24 h', {rain: 0, snow: 3.5});
   const textRain = wxPrecipTotalsText('Next 8 days', {rain: 0.40, snow: 0});
   const textNone = wxPrecipTotalsText('Next 24 h', {rain: 0, snow: 0});
-  const headSnow = wxSnowStripHead('Next 8 days', {rain: 0, snow: 12.2});
-  const headBoth = wxSnowStripHead('Next 24 h', {rain: 0.40, snow: 3.5});
-  return {rainOnly, snowOnly, mixed, drySnow, tinySnow, tot, half, textBoth, textSnow, textRain, textNone, headSnow, headBoth};
+  const headSnow = wxSnowStripHead('Next 8 days', {rain: 0, snow: 12.2}, null);
+  const headBoth = wxSnowStripHead('Next 24 h', {rain: 0.40, snow: 3.5}, null);
+  const headDepth = wxSnowStripHead('Next 8 days', {rain: 0, snow: 0.4}, 7.5);
+  const headDepthRain = wxSnowStripHead('Next 24 h', {rain: 0.40, snow: 3.5}, 7.5);
+  const inches = wxSnowMetersToInches(0.19);
+  return {rainOnly, snowOnly, mixed, drySnow, tinySnow, tot, half, textBoth, textSnow, textRain, textNone, headSnow, headBoth, headDepth, headDepthRain, inches};
 })()`;
 
 function checkUnit(u) {
@@ -181,6 +194,9 @@ function checkUnit(u) {
   assert(u.textNone === '', `none text ${u.textNone}`);
   assert(u.headSnow === 'Snow next 8 days: 12.2"', `snow head ${u.headSnow}`);
   assert(u.headBoth === 'Snow next 24 h: 3.5" · 0.40" rain', `both head ${u.headBoth}`);
+  assert(u.headDepth === 'On the ground 7.5" · +0.4" new in 8 days', `depth head ${u.headDepth}`);
+  assert(u.headDepthRain === 'On the ground 7.5" · +3.5" new in 24 h · 0.40" rain', `depth rain head ${u.headDepthRain}`);
+  almost(u.inches, 0.19 / 0.0254, 1e-9, '0.19 m to inches');
 }
 
 const LIVE = `(() => {
@@ -206,10 +222,17 @@ const LIVE = `(() => {
   const hourAmt = futHour ? wxPrecip(GBFc, futHour.t, LPHour.nextHourStart(futHour.t)) : null;
   const split = hourAmt ? wxSplitPrecip(hourAmt.rain, hourAmt.snow) : null;
   const soFar = futHour ? wxPrecipSplitTotals(GBFc, rg.now, LPHour.nextHourStart(futHour.t)) : null;
+  const pastHour = LPScrub.hours().find(h => h.kind === 'measured' && h.t <= rg.now - 2*3600e3);
+  if (pastHour) LPScrub.show(pastHour);
+  const pastRead = document.querySelector('#chart .wread');
+  const pastText = pastRead && !pastRead.hidden ? pastRead.textContent.trim() : '';
+  if (futHour) LPScrub.show(futHour);
   const cum = svg && svg.querySelector('.snowcum');
   const cumLab = svg && svg.querySelector('.snowcumlab');
+  const depthLine = svg && svg.querySelector('.snowdepth');
   const dayLabs = svg ? [...svg.querySelectorAll('.amtday')].map(t => t.textContent.trim()) : [];
   const banner = document.getElementById('snowban');
+  const depthNow = window.wxSnowDepthNow ? wxSnowDepthNow() : null;
   return {
     mode: A.mode,
     hasStrip: !!strip,
@@ -221,8 +244,10 @@ const LIVE = `(() => {
     bars,
     tot,
     weekSnow,
+    depthNow,
     expectHead: wxSnowStripHead(win.label, tot),
     read: read && !read.hidden ? read.textContent.trim() : '',
+    pastText,
     split,
     soFar,
     stripH: svg ? svg.getBoundingClientRect().height : 0,
@@ -230,7 +255,9 @@ const LIVE = `(() => {
     snowBars: bars.filter(f => f === '#e8f4ff').length,
     rainBars: bars.filter(f => f === '#2b7bd6').length,
     hasCum: !!cum,
+    hasDepthLine: !!depthLine,
     cumLab: cumLab && cumLab.textContent.trim(),
+    snowCard: (document.getElementById('snow') || {}).textContent,
     dayLabs,
     bannerHidden: !banner || banner.hidden,
     banner: banner && !banner.hidden ? banner.textContent.trim() : '',
@@ -245,36 +272,60 @@ function checkLive(live, span, viewport) {
     return;
   }
   assert(live.hasSvg, `${viewport} ${span}: strip svg`);
-  assert(live.legend === 'Rain, inches of water · Snow, inches of snow', `${viewport} ${span}: legend ${live.legend}`);
+  const depth = live.depthNow;
+  if (depth != null) {
+    assert(live.legend === 'Rain, inches of water · Snow on ground', `${viewport} ${span}: legend ${live.legend}`);
+    assert(/projected depth is an upper estimate/.test(live.how || ''), `${viewport} ${span}: settle note`);
+    assert(/On the ground/.test(live.head || ''), `${viewport} ${span}: depth header ${live.head}`);
+    assert(live.hasDepthLine, `${viewport} ${span}: measured snow depth line`);
+    assert(/in$/.test((live.snowCard || '').trim()) && parseFloat(live.snowCard) > 1, `${viewport} ${span}: snow card ${live.snowCard}`);
+  } else {
+    assert(live.legend === 'Rain, inches of water · Snow, inches of snow', `${viewport} ${span}: legend ${live.legend}`);
+  }
   assert(/snow-to-liquid ratio/.test(live.how || ''), `${viewport} ${span}: how this works`);
   if (live.expectHead) assert(live.head === live.expectHead, `${viewport} ${span}: header ${live.head} vs ${live.expectHead}`);
   if (live.tot.rain < 0.01) assert(!/rain/.test(live.head || ''), `${viewport} ${span}: zero rain hidden`);
-  if (live.tot.snow < 0.1) assert(!/snow/.test(live.head || ''), `${viewport} ${span}: zero snow hidden`);
-  assert(live.bars.length > 0, `${viewport} ${span}: amount bars`);
-  if (live.tot.snow >= 0.1) {
+  if (depth == null && live.tot.snow < 0.1) assert(!/snow/.test(live.head || ''), `${viewport} ${span}: zero snow hidden`);
+  if (live.tot.rain >= 0.01 || live.tot.snow >= 0.05) assert(live.bars.length > 0, `${viewport} ${span}: amount bars`);
+  if (live.tot.snow >= 0.1 || (depth != null && depth >= 0.05)) {
     assert(live.hasCum, `${viewport} ${span}: cumulative snow line`);
     assert(live.cumLab && /"/.test(live.cumLab), `${viewport} ${span}: cumulative label ${live.cumLab}`);
+    if (depth != null) {
+      const projected = depth + (live.tot.snow || 0);
+      const lab = parseFloat(live.cumLab);
+      assert(lab + 0.15 >= depth, `${viewport} ${span}: projected label ${live.cumLab} vs depth ${depth}`);
+      assert(Math.abs(lab - projected) < 1.2 || lab >= depth - 0.05, `${viewport} ${span}: projected ${live.cumLab} vs ${projected}`);
+    }
   }
   if (live.weekSnow >= 2) {
     assert(!live.bannerHidden, `${viewport} ${span}: snow banner visible`);
     assert(/snow/i.test(live.banner), `${viewport} ${span}: banner text ${live.banner}`);
+    assert(!/on the ground/i.test(live.banner), `${viewport} ${span}: banner stays new snow ${live.banner}`);
     assert(live.viewH >= 140, `${viewport} ${span}: storm strip viewBox ${live.viewH}`);
   } else {
     assert(live.bannerHidden, `${viewport} ${span}: snow banner hidden`);
   }
   if (viewport === 'mobile') {
-    if (live.weekSnow >= 2) assert(live.stripH >= 110 && live.stripH <= 210, `${viewport} ${span}: storm strip height ${live.stripH}`);
+    if (live.weekSnow >= 2 || (depth != null && depth >= 2)) assert(live.stripH >= 110 && live.stripH <= 210, `${viewport} ${span}: storm strip height ${live.stripH}`);
     else assert(live.stripH >= 50 && live.stripH <= 120, `${viewport} ${span}: strip height ${live.stripH}`);
   }
   if (live.split && (live.split.snow >= 0.05 || live.split.rain >= 0.01)) {
     if (live.split.snow >= 0.05) {
-      assert(/❄️/.test(live.read), `${viewport} ${span}: readout snow ${live.read}`);
-      assert(/so far/.test(live.read), `${viewport} ${span}: readout snow total ${live.read}`);
+      if (depth != null) {
+        assert(/new this hour/.test(live.read), `${viewport} ${span}: readout new snow ${live.read}`);
+        assert(/on ground/.test(live.read), `${viewport} ${span}: readout on ground ${live.read}`);
+      } else {
+        assert(/❄️/.test(live.read), `${viewport} ${span}: readout snow ${live.read}`);
+        assert(/so far/.test(live.read), `${viewport} ${span}: readout snow total ${live.read}`);
+      }
     }
     if (live.split.rain >= 0.01) {
       assert(/rain/.test(live.read), `${viewport} ${span}: readout rain ${live.read}`);
       assert(/so far/.test(live.read), `${viewport} ${span}: readout rain total ${live.read}`);
     }
+  }
+  if (depth != null && live.pastText) {
+    assert(/on ground/.test(live.pastText), `${viewport} ${span}: past readout ${live.pastText}`);
   }
 }
 
@@ -302,6 +353,7 @@ async function runViewport(cdp, origin, width, height, name) {
   await cdp.send('Page.navigate', {url: origin + '/index.html'});
   await cdp.eval(`new Promise(r => { if (document.readyState === 'complete') r(); else addEventListener('load', r); })`);
   await waitForCharts(cdp);
+  await waitForSnow(cdp);
   checkUnit(await cdp.eval(UNIT));
 
   await cdp.eval(`document.querySelector('#spant button[data-span="48h"]').click()`);
@@ -314,9 +366,16 @@ async function runViewport(cdp, origin, width, height, name) {
   const liveWeek = await cdp.eval(LIVE);
   checkLive(liveWeek, 'week', name);
 
+  await waitForSnow(cdp);
   const empty = await cdp.eval(EMPTY);
-  assert(empty.none === 'No rain or snow forecast', `${name}: empty collapse ${empty.none}`);
-  assert(!empty.svg && !empty.head, `${name}: empty strip still drawn`);
+  const depthLeft = await cdp.eval(`window.wxSnowDepthNow ? wxSnowDepthNow() : null`);
+  if (depthLeft != null && depthLeft >= 0.05) {
+    assert(!empty.none, `${name}: depth keeps strip open ${empty.none}`);
+    assert(empty.svg && empty.head, `${name}: depth strip still drawn`);
+  } else {
+    assert(empty.none === 'No rain or snow forecast', `${name}: empty collapse ${empty.none}`);
+    assert(!empty.svg && !empty.head, `${name}: empty strip still drawn`);
+  }
   const bannerGone = await cdp.eval(`!document.getElementById('snowban') || document.getElementById('snowban').hidden`);
   assert(bannerGone, `${name}: banner hidden when snow cleared`);
   return {live48, liveWeek};

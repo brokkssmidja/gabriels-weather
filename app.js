@@ -54,12 +54,17 @@ async function load(){
     $('pres').textContent=`${r(INHG(p.PRES),2)} / ${r(INHG(slp(p.PRES,p.ELEV,p.TAIR)),2)} in`;
     $('p1').textContent=`${r(IN(p.PRECIP6H),2)} / ${r(IN(p.PRECIP1D),2)} in`;
     $('p2').textContent=`${r(IN(p.PRECIP3D),2)} / ${r(IN(p.PRECIP7D),2)} in`;
-    $('snow').textContent=p.SNOW_DEPTH==null?'n/a':r(p.SNOW_DEPTH/2.54,1)+' in';
+    // GeoJSON SNOW_DEPTH is meters (0.19 m ≈ 7.5 in).
+    const snowIn=p.SNOW_DEPTH==null||!isFinite(+p.SNOW_DEPTH)?null:+p.SNOW_DEPTH/0.0254;
+    $('snow').textContent=snowIn==null?'n/a':r(snowIn,1)+' in';
+    window.GBSnowNowIn=snowIn;
+    window.GBSnowNowT=Date.parse(p.TIME);
+    window.redrawForecastChart&&window.redrawForecastChart();
     $('elev').textContent=r(p.ELEV*3.28084)+' ft';
     groundSky(p,tf,mph);
     $('time').textContent='Observed '+new Date(p.TIME).toLocaleString('en-US',{timeZone:'America/New_York',weekday:'short',hour:'numeric',minute:'2-digit',month:'short',day:'numeric'})+' ET';
   }catch(e){$('err').textContent='Could not load: '+e.message;$('time').textContent='';}
 }
-$('refresh').onclick=()=>{load();window.loadForecast&&loadForecast(true);window.loadAlerts&&loadAlerts(true);window.loadWindObs&&loadWindObs();window.loadWindRose&&loadWindRose();};load();setInterval(load,5*60*1000);
+$('refresh').onclick=()=>{load();window.loadForecast&&loadForecast(true);window.loadAlerts&&loadAlerts(true);window.loadWindObs&&loadWindObs();window.loadWindRose&&loadWindRose();window.loadSnowObs&&loadSnowObs();};load();setInterval(load,5*60*1000);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)load();});
 if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js');
